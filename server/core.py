@@ -567,7 +567,7 @@ class Campus:
                     image = self.photos.get(media_id)
                     if image is None:
                         raise Error(404, '照片还未处理完成。')
-                    return {'_image': image}
+                    return {'_image': image, '_cache': 'private, max-age=3600'}
                 if row['owner_id'] != me:
                     raise Error(404, '找不到照片。')
                 if method == 'POST' and complete:

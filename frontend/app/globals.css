@@ -133,8 +133,8 @@ button.tag:hover { background: var(--glass-strong); }
 .checks input { width: 18px; height: 18px; accent-color: var(--horizon); }
 .private-panel { margin: 22px 0; padding: 20px; border-radius: var(--radius-m); border: 1px dashed rgba(255, 255, 255, 0.28); background: rgba(12, 8, 40, 0.3); }
 .info-banner { padding: 14px 18px; border-radius: var(--radius-m); background: rgba(201, 242, 123, 0.1); border: 1px solid rgba(201, 242, 123, 0.28); color: #e4f7bf; font-size: 14px; line-height: 1.7; margin: 14px 0; }
-.live-message { padding: 14px 20px; margin-bottom: 20px; border-radius: var(--radius-m); background: rgba(201, 242, 123, 0.16); border: 1px solid rgba(201, 242, 123, 0.4); color: #eefad6; font-weight: 500; }
-.live-message.error { background: rgba(255, 138, 107, 0.16); border-color: rgba(255, 138, 107, 0.5); color: #ffd9cf; }
+.live-message { position: sticky; top: 12px; z-index: 40; padding: 14px 20px; margin-bottom: 20px; border-radius: var(--radius-m); background: rgba(33, 46, 28, 0.94); border: 1px solid rgba(201, 242, 123, 0.55); color: #eefad6; font-weight: 500; backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32); }
+.live-message.error { background: rgba(74, 28, 34, 0.94); border-color: rgba(255, 138, 107, 0.65); color: #ffd9cf; }
 .footer-note { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
 .account-email { overflow-wrap: anywhere; }
 .account-controls { padding: 28px 8px; }

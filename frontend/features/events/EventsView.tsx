@@ -18,12 +18,17 @@ export function EventsView({ctx, onProfile, openId, onOpened}: Props) {
   const [tags, setTags] = useState<string[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]), [loaded, setLoaded] = useState(false);
   const [creating, setCreating] = useState(false), [open, setOpen] = useState<CampusEvent | null>(null);
-  const load = () => run(async () => {
+  const fetchEvents = async () => {
     setEvents((await api.request<{items: CampusEvent[]}>('/events')).items); setLoaded(true);
     // Arriving from a chat invitation: open that event straight away.
     if (openId) {onOpened?.(); setOpen((await api.request<{event: CampusEvent}>('/events/' + openId)).event);}
-  });
-  useEffect(() => {void load();}, []); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  const load = () => run(fetchEvents);
+  useEffect(() => {
+    let active = true;
+    fetchEvents().catch(e => {if (active) notify(e instanceof Error ? e.message : t.genericError, true);});
+    return () => {active = false;};
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const replace = (event: CampusEvent) => setEvents(list => list.map(e => e.id === event.id ? {...e, ...event} : e));
 
   const show = (event: CampusEvent) => run(async () => setOpen((await api.request<{event: CampusEvent}>('/events/' + event.id)).event));

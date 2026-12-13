@@ -18,4 +18,5 @@ def database_from_url(value):
         options['sslmode'] = sslmode
     return {'ENGINE': 'django.db.backends.postgresql', 'NAME': unquote(url.path.lstrip('/')),
             'USER': unquote(url.username or ''), 'PASSWORD': unquote(url.password or ''),
-            'HOST': url.hostname, 'PORT': port, 'OPTIONS': options}
+            'HOST': url.hostname, 'PORT': port, 'OPTIONS': options,
+            'CONN_MAX_AGE': 60, 'CONN_HEALTH_CHECKS': True}

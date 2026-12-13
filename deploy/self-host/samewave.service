@@ -15,7 +15,7 @@ RuntimeDirectoryMode=0750
 # The access log records the path only (%(U)s), never query strings.
 ExecStart=/srv/samewave/venv/bin/gunicorn --chdir django_project campus_backend.wsgi:application \
     --bind unix:/run/samewave/gunicorn.sock --umask 007 \
-    --workers 2 --timeout 30 --graceful-timeout 20 --max-requests 1000 --max-requests-jitter 100 \
+    --workers 3 --worker-class gthread --threads 4 --timeout 30 --graceful-timeout 20 --max-requests 1000 --max-requests-jitter 100 \
     --access-logfile - --access-logformat "%%(t)s \"%%(m)s %%(U)s\" %%(s)s %%(b)s %%(L)s" --error-logfile -
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure

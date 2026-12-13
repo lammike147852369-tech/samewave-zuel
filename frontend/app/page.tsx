@@ -52,17 +52,23 @@ export default function CampusPage() {
     })();
     return () => {current = false;};
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function loadBackground(task: () => Promise<void>) {
+    try {await task();}
+    catch (e) {if (e instanceof ApiError && e.status === 401) clearAccount(); notify(e instanceof Error ? e.message : t.genericError, true);}
+  }
   async function discover(append = false) {
     const result = await api.request<{items: PublicProfile[]; next_cursor: string | null}>('/profiles' + (append && cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
-    setPeople(prev => append ? [...prev, ...result.items] : result.items); setCursor(result.next_cursor); setPage('discover');
+    setPeople(prev => append ? [...prev, ...result.items] : result.items); setCursor(result.next_cursor);
   }
   async function loadMatch() {
-    const suggested = await api.request<{items: Suggestion[]}>('/matches/suggestions');
-    const mutual = await api.request<{items: Suggestion[]}>('/matches');
+    const [suggested, mutual] = await Promise.all([
+      api.request<{items: Suggestion[]}>('/matches/suggestions'),
+      api.request<{items: Suggestion[]}>('/matches'),
+    ]);
     setSuggestions(suggested.items); setMatches(mutual.items);
   }
   async function loadChats() {setConversations((await api.request<{items: Conversation[]}>('/chats')).items);}
-  async function openChat(peer: string | null) {await loadChats(); setChatPeer(peer); setPage('chat');}
+  async function openChat(peer: string | null) {setChatPeer(peer); setPage('chat'); await loadChats();}
   // "Follow" (2026-12-11) is stored as the old like: a mutual follow opens a private chat.
   async function like(person: PublicProfile, wanted: boolean) {
     const result = wanted ? await api.request<{matched: boolean}>('/likes', 'POST', {target_id: person.id})
@@ -77,9 +83,10 @@ export default function CampusPage() {
   function navigate(target: Page) {
     if (!me) {setPage('profile'); notify(t.loginFirst); return;}
     if (!isApproved(me)) {setPage('profile'); notify(t.waiting.first); return;}  // sign in, wait for approval, then everything opens
-    if (target === 'discover') {void run(async () => {await loadMatch(); await discover();}); return;}  // For you opens first
-    if (target === 'chat') {void run(() => openChat(null)); return;}
+    setMessage('');
     setPage(target);
+    if (target === 'discover') {void loadBackground(async () => {await Promise.all([loadMatch(), discover()]);}); return;}  // For you opens first
+    if (target === 'chat') {setChatPeer(null); void loadBackground(() => loadChats()); return;}
   }
   const ctx: AppCtx = {api, busy, config, me, run, notify, adopt, setMe};
 

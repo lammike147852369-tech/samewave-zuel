@@ -21,11 +21,16 @@ export function PostFeed({ctx, onProfile}: {ctx: AppCtx; onProfile: (id: string)
   const [open, setOpen] = useState<Open>(null), [comment, setComment] = useState('');
   const patch = (id: number, change: Partial<SquarePost>) => setPosts(list => list.map(p => p.id === id ? {...p, ...change} : p));
 
-  const load = (before?: number) => run(async () => {
+  const fetchPosts = async (before?: number) => {
     const result = await api.request<{items: SquarePost[]; next_before: number | null}>('/square/posts' + (before ? '?before=' + before : ''));
     setPosts(list => before ? [...list, ...result.items] : result.items); setNext(result.next_before); setLoaded(true);
-  });
-  useEffect(() => {void load();}, []); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  const load = (before?: number) => run(() => fetchPosts(before));
+  useEffect(() => {
+    let active = true;
+    fetchPosts().catch(e => {if (active) notify(e instanceof Error ? e.message : t.genericError, true);});
+    return () => {active = false;};
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const publish = () => run(async () => {
     const pictures: string[] = [];

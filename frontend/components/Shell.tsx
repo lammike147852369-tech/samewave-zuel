@@ -22,7 +22,7 @@ export function Shell({page, me, config, busy, message, error, onNavigate, onLog
         <div className="campus-pill"><span className="dot"/>{t.campusPill}</div>
         <nav aria-label={t.navAria}>{ORDER.map(key => {
           const title = key === 'profile' && !me ? t.nav.login : t.nav[key];
-          return <button key={key} aria-label={title} className={'nav-item ' + (page === key ? 'active' : '')} disabled={busy} onClick={() => onNavigate(key)}>
+          return <button key={key} aria-label={title} className={'nav-item ' + (page === key ? 'active' : '')} onClick={() => onNavigate(key)}>
             <Icon name={key === 'profile' && !me ? 'register' : key}/>
             <span className="label">{title}</span>
           </button>;

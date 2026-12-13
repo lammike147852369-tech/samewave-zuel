@@ -16,7 +16,6 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
   const {profile, setProfile, privateData, setPrivate, interests, setInterests, currentProfile} = draft;
   const dirty = draft.isDirty(me);
   const update = (name: keyof Profile, value: string | number | boolean) => setProfile(p => ({...p, [name]: value}));
-  const requireSaved = () => {if (dirty) throw new Error(t.editor.saveFirst);};
   const refreshMedia = async () => {const fresh = await api.request<Me>('/me'); setMe(prev => prev ? {...prev, media: fresh.media} : prev);};
 
   async function upload(files: File[], kind: 'avatar' | 'photo') {
@@ -33,6 +32,15 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
     adopt(await api.request<Me>('/me/user-information', me.user_information_exists ? 'PATCH' : 'POST', {version: me.version, profile: currentProfile, private: privateData}));
     notify(t.editor.saved);
   });
+  const saveAndPublish = () => run(async () => {
+    if (dirty || !me.user_information_exists) {
+      const saved = await api.request<Me>('/me/user-information', me.user_information_exists ? 'PATCH' : 'POST', {version: me.version, profile: currentProfile, private: privateData});
+      adopt(saved);
+    }
+    adopt(await api.request<Me>('/me/profile/publish', 'POST', {}));
+    notify(t.editor.published);
+  });
+  const isPublished = me.visibility === 'published' && !dirty;
   const field = (name: keyof Profile, label: string, required = false, maxLength = 50) =>
     <label className="field" key={name}><span>{label}</span>
       <input name={name} required={required} maxLength={maxLength} value={String(profile[name] ?? '')} onChange={e => update(name, e.target.value)}/>
@@ -135,9 +143,16 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
         <section className="form-card spaced">
           <h2>{t.editor.visibilityTitle}</h2>
           <p className="small">{t.editor.visibilityNote}</p>
+          <div className="info-banner">
+            {isPublished ? t.editor.publishedBanner(me.version) : t.editor.unpublishedBanner(t.status[me.visibility] || me.visibility)}
+          </div>
           <div className="button-row">
-            <button disabled={busy} className="primary" onClick={() => void run(async () => {requireSaved(); adopt(await api.request<Me>('/me/profile/publish', 'POST', {})); notify(t.editor.published);})}>{t.editor.publish}</button>
-            <button disabled={busy} className="outline" onClick={() => void run(async () => {const fresh = await api.request<Me>('/me/profile/pause', 'POST', {}); setMe(fresh); notify(t.editor.paused);})}>{t.editor.pause}</button>
+            <button disabled={busy || isPublished} className="primary" onClick={() => void saveAndPublish()}>
+              {isPublished ? t.editor.publishedButton : (dirty || !me.user_information_exists) ? t.editor.publishSaveAndGo : t.editor.publish}
+            </button>
+            {me.visibility === 'published' && (
+              <button disabled={busy} className="outline" onClick={() => void run(async () => {const fresh = await api.request<Me>('/me/profile/pause', 'POST', {}); setMe(fresh); notify(t.editor.paused);})}>{t.editor.pause}</button>
+            )}
           </div>
         </section>
         <section className="account-controls">
