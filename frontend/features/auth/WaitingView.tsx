@@ -27,7 +27,7 @@ export function WaitingView({ctx, onApproved, onDelete}: {ctx: AppCtx; onApprove
   return <section className="form-card waiting-card" aria-labelledby="waiting-title">
     <span className="step-label">STEP 2 OF 3</span>
     <h1 id="waiting-title">{t.waiting.title[reason]}</h1>
-    <p className="small account-email">{t.editor.account(me.user.email)}</p>
+    <p className="small account-email">{t.editor.account(me.user.student_id || me.user.email)}</p>
     <ol className="waiting-steps">
       {steps.map(([label, state]) => <li key={label} className={'waiting-step ' + state} aria-current={state === 'now' ? 'step' : undefined}>
         <span aria-hidden="true">{state === 'done' ? '✓' : state === 'now' ? '…' : '○'}</span>{label}

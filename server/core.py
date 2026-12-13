@@ -47,6 +47,23 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    derived = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('ascii'), 200_000).hex()
+    return f'pbkdf2_sha256$200000${salt}${derived}'
+
+
+def verify_password(password, encoded):
+    try:
+        algo, rounds, salt, expected = encoded.split('$', 3)
+        if algo != 'pbkdf2_sha256':
+            return False
+        actual = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('ascii'), int(rounds)).hex()
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
 def packed(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
@@ -235,6 +252,72 @@ class Campus:
             raise Error(400, '验证码无效或已过期，请重新获取。')
         return token, csrf
 
+    def normalize_student_id(self, value):
+        if not isinstance(value, str):
+            raise Error(400, '请填写有效的学生 ID。')
+        cleaned = unicodedata.normalize('NFKC', value).strip()
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', cleaned):
+            raise Error(400, '学生 ID 应为 1 至 40 位字母、数字、下划线或短横线。')
+        return cleaned, cleaned.casefold()
+
+    def validate_password(self, value):
+        if not isinstance(value, str) or not 6 <= len(value) <= 128:
+            raise Error(400, '密码长度应为 6 至 128 位。')
+        return value
+
+    def register_student(self, payload, ip):
+        display_id, canonical_id = self.normalize_student_id(payload.get('student_id'))
+        password = self.validate_password(payload.get('password'))
+        now = self.clock()
+        student_hash = self.keyed(self.campus + ':' + canonical_id)
+        internal_email = f'{canonical_id}@student.local'
+        with self.db.transaction() as db:
+            self.rate(db, 'register-ip:' + ip, 20, 3600)
+            self.rate(db, 'register:' + canonical_id, 5, 600)
+            if (db.execute('SELECT 1 FROM student_credentials WHERE student_id=?', (canonical_id,)).fetchone()
+                    or db.execute('SELECT 1 FROM users WHERE email=?', (internal_email,)).fetchone()
+                    or db.execute('SELECT 1 FROM private_profiles WHERE student_hash=?', (student_hash,)).fetchone()):
+                raise Error(409, '该学生 ID 已注册，请直接登录。')
+            user_id = uid()
+            db.execute("INSERT INTO users(id,email,campus,status,created_at) VALUES(?,?,?,'active',?)",
+                       (user_id, internal_email, self.campus, now))
+            db.execute('INSERT INTO student_credentials(user_id,student_id,password_hash,updated_at) VALUES(?,?,?,?)',
+                       (user_id, canonical_id, hash_password(password), now))
+            db.execute('INSERT INTO profiles(user_id,data) VALUES(?,?)', (user_id, '{}'))
+            db.execute('INSERT INTO private_profiles(user_id,student_hash,encrypted) VALUES(?,?,?)',
+                       (user_id, student_hash, self.seal({'student_id': display_id})))
+            # Student ID registration skips manual approval so students can immediately use the app.
+            db.execute("INSERT INTO verifications(user_id,status,expires,updated_at) VALUES(?,'approved',?,?)",
+                       (user_id, now + 3650 * 86400, now))
+            token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+            db.execute('INSERT INTO sessions(token_hash,user_id,csrf,created_at,expires,verified_at) VALUES(?,?,?,?,?,?)',
+                       (digest(token), user_id, csrf, now, now + 604800, now))
+            self.audit(db, user_id, 'student.registered', user_id)
+        return token, csrf
+
+    def login_student(self, payload, ip):
+        _, canonical_id = self.normalize_student_id(payload.get('student_id'))
+        password = payload.get('password')
+        if not isinstance(password, str) or not password:
+            raise Error(400, '请填写密码。')
+        with self.db.transaction() as db:
+            self.rate(db, 'login:' + ip, 30, 600)
+            self.rate(db, 'login-id:' + canonical_id, 10, 600)
+        now = self.clock()
+        with self.db.transaction() as db:
+            row = db.execute(
+                'SELECT c.user_id, c.password_hash, u.status FROM student_credentials c '
+                'JOIN users u ON u.id=c.user_id WHERE c.student_id=?',
+                (canonical_id,),
+            ).fetchone()
+            if not row or row['status'] != 'active' or not verify_password(password, row['password_hash']):
+                raise Error(401, '学生 ID 或密码不正确。')
+            user_id = row['user_id']
+            token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+            db.execute('INSERT INTO sessions(token_hash,user_id,csrf,created_at,expires,verified_at) VALUES(?,?,?,?,?,?)',
+                       (digest(token), user_id, csrf, now, now + 604800, now))
+        return token, csrf
+
     def session(self, db, token, csrf=None, write=False):
         row = db.execute('SELECT s.*,u.status,u.campus FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?', (digest(token or ''), self.clock())).fetchone()
         if not row or row['status'] != 'active':
@@ -263,7 +346,11 @@ class Campus:
         db.execute('INSERT INTO audit_logs(id,actor,action,target,created_at) VALUES(?,?,?,?,?)', (uid(), actor, action, target, self.clock()))
 
     def me(self, db, user_id):
-        user = db.execute('SELECT id,email,campus FROM users WHERE id=?', (user_id,)).fetchone()
+        user = db.execute(
+            'SELECT u.id, u.email, u.campus, c.student_id FROM users u '
+            'LEFT JOIN student_credentials c ON c.user_id=u.id WHERE u.id=?',
+            (user_id,),
+        ).fetchone()
         p = db.execute('SELECT * FROM profiles WHERE user_id=?', (user_id,)).fetchone()
         private = db.execute('SELECT encrypted FROM private_profiles WHERE user_id=?', (user_id,)).fetchone()
         v = db.execute('SELECT status,expires FROM verifications WHERE user_id=?', (user_id,)).fetchone()
@@ -271,7 +358,7 @@ class Campus:
         return {'user': dict(user), 'profile': json.loads(p['data']), 'private': self.unseal(private['encrypted']), 'visibility': p['visibility'], 'version': p['version'], 'verification': dict(v), 'media': [dict(m) for m in media]}
 
     def validate_profile(self, old, update):
-        fields = {'nickname': 30, 'country': 50, 'zodiac': 10, 'bio': 500, 'major': 80, 'year': 20}
+        fields = {'nickname': 30, 'country': 50, 'zodiac': 10, 'mbti': 4, 'bio': 500, 'major': 80, 'year': 20}
         allowed = set(fields) | {'age', 'interests', 'country_visible', 'zodiac_visible'}
         if set(update) - allowed:
             raise Error(400, '包含不支持的资料字段。')
@@ -280,7 +367,12 @@ class Campus:
             if key in fields:
                 if not isinstance(value, str) or len(value.strip()) > fields[key]:
                     raise Error(400, f'{key} 字段长度或格式无效。')
-                result[key] = value.strip()
+                cleaned = value.strip()
+                if key == 'mbti':
+                    cleaned = cleaned.upper()
+                    if cleaned and not re.fullmatch(r'[IE][NS][FT][JP]', cleaned):
+                        raise Error(400, 'MBTI 格式无效，请选择 16 型人格之一。')
+                result[key] = cleaned
             elif key == 'age':
                 if type(value) is not int or not 1 <= value <= 120:
                     raise Error(400, '请填写有效整数年龄。')
@@ -327,13 +419,12 @@ class Campus:
             if key == 'student_id' and not 1 <= len(value) <= 40:
                 raise Error(400, '学生 ID 应为 1 至 40 字。')
             if key == 'whatsapp':
-                value = re.sub(r'[\s()\-]', '', value)
-                if not re.fullmatch(r'\+[1-9]\d{6,14}', value):
-                    raise Error(400, 'WhatsApp 需包含国家区号，例如 +60…，共 7 至 15 位数字。')
+                if not re.fullmatch(r'[A-Za-z0-9_.+-]{1,30}', value):
+                    raise Error(400, '微信号应为 1 至 30 位字母、数字、下划线、短横线或小数点。')
             if key == 'instagram':
                 value = value.removeprefix('@')
-                if not re.fullmatch(r'[A-Za-z0-9._]{1,30}', value):
-                    raise Error(400, 'Instagram 用户名格式无效。')
+                if not re.fullmatch(r'[A-Za-z0-9._-]{1,30}', value):
+                    raise Error(400, '抖音号应为 1 至 30 位字母、数字、下划线、短横线或小数点。')
             private[key] = value
         student_hash = self.keyed(self.campus + ':' + private['student_id'].strip().casefold()) if private.get('student_id') else None
         if student_hash and db.execute('SELECT 1 FROM private_profiles WHERE student_hash=? AND user_id<>?', (student_hash, user_id)).fetchone():
@@ -352,7 +443,7 @@ class Campus:
         row = db.execute('SELECT data FROM profiles WHERE user_id=?', (target,)).fetchone()
         p = json.loads(row['data'])
         # Construct the response rather than removing known private fields.
-        result = {'id': target, 'nickname': p.get('nickname', ''), 'age': p.get('age'), 'bio': p.get('bio', ''), 'major': p.get('major', ''), 'year': p.get('year', ''), 'interests': p.get('interests', [])}
+        result = {'id': target, 'nickname': p.get('nickname', ''), 'age': p.get('age'), 'mbti': p.get('mbti', ''), 'bio': p.get('bio', ''), 'major': p.get('major', ''), 'year': p.get('year', ''), 'interests': p.get('interests', [])}
         for name in ('country', 'zodiac'):
             if p.get(name + '_visible', False):
                 result[name] = p.get(name, '')
@@ -409,6 +500,12 @@ class Campus:
             return self.issue_code(payload, ip)
         if method == 'POST' and path == '/auth/verify':
             value, csrf_value = self.login(payload, ip)
+            return {'_session': value, 'csrf': csrf_value}
+        if method == 'POST' and path == '/auth/register':
+            value, csrf_value = self.register_student(payload, ip)
+            return {'_session': value, 'csrf': csrf_value}
+        if method == 'POST' and path == '/auth/login':
+            value, csrf_value = self.login_student(payload, ip)
             return {'_session': value, 'csrf': csrf_value}
         if method == 'GET' and path == '/config':
             return {'development': self.dev, 'mail_mode': self.mail_mode, 'minimum_age': os.environ.get('MINIMUM_AGE'), 'verification_policy_configured': bool(os.environ.get('VERIFICATION_POLICY')), 'allowed_email_domains': self.allowed_email_domains(), 'scope': 'P0', 'email_is_campus_verification': False}
@@ -480,9 +577,12 @@ class Campus:
                     cleaned = self.process_image(raw)
                     # Files are private; every read goes through authorization above.
                     self.photos.put(media_id, cleaned)
-                    db.execute("UPDATE media SET status='processing' WHERE id=?", (media_id,))
-                    # Processing includes decode/re-encode; moderation remains manual.
-                    return {'id': media_id, 'status': 'processing', 'message': '图片已处理，等待人工审核。'}
+                    if row['kind'] == 'avatar':
+                        for previous in db.execute("SELECT id FROM media WHERE owner_id=? AND kind='avatar' AND status='approved' AND id<>?", (me, media_id)).fetchall():
+                            db.execute("UPDATE media SET status='deleted' WHERE id=?", (previous['id'],))
+                            self.photos.delete(previous['id'])
+                    db.execute("UPDATE media SET status='approved' WHERE id=?", (media_id,))
+                    return {'id': media_id, 'status': 'approved', 'message': '照片已上传并生效。'}
                 if method == 'DELETE' and not complete:
                     db.execute("UPDATE media SET status='deleted' WHERE id=?", (media_id,))
                     self.photos.delete(media_id)
@@ -516,7 +616,7 @@ class Campus:
                 return {'id': report_id, 'status': 'pending'}
             if method == 'DELETE' and path == '/me':
                 if self.clock() - s['verified_at'] > 600:
-                    raise Error(403, '注销前请重新用邮箱验证码登录，10 分钟内完成操作。')
+                    raise Error(403, '注销前请重新登录，10 分钟内完成操作。')
                 receipt = secrets.token_urlsafe(32)
                 db.execute("UPDATE users SET status='deleting' WHERE id=?", (me,))
                 db.execute("UPDATE profiles SET visibility='paused',version=version+1 WHERE user_id=?", (me,))

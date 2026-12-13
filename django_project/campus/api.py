@@ -143,7 +143,8 @@ def api(request, route):
                 response['Location'] = '/api/v1/me/user-information'
         if token:
             response.set_cookie('campus_session', token, max_age=604800, httponly=True,
-                                secure=not app.dev, samesite='Strict', path='/')
+                                secure=(not app.dev and not settings.ALLOW_INSECURE_HTTP),
+                                samesite='Strict', path='/')
         if clear:
             response.delete_cookie('campus_session', path='/', samesite='Strict')
         return response

@@ -10,6 +10,7 @@ export function ProfileCard({profile, media, own = false, onOpen, footer}: Props
   const meta = [
     (!own || profile.country_visible) && profile.country,
     (!own || profile.zodiac_visible) && signLabel(profile.zodiac, t),
+    profile.mbti,
     profile.major, profile.year,
   ].filter(Boolean).join(' · ');
   return <article className="person-card live-card">

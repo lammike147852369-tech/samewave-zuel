@@ -42,7 +42,7 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
       <input type="file" multiple={kind === 'photo'} accept={PHOTO_TYPES.join(',')}
         onChange={e => {const files = Array.from(e.target.files || []); e.target.value = ''; void run(() => upload(files, kind));}}/>
     </label>;
-  const privateFields = [['student_id', t.editor.studentId, 40, ''], ['whatsapp', t.editor.whatsapp, 30, '+60…'], ['instagram', t.editor.instagram, 31, '@your_username']] as const;
+  const privateFields = [['student_id', t.editor.studentId, 40, ''], ['whatsapp', t.editor.whatsapp, 30, t.editor.whatsappPlaceholder], ['instagram', t.editor.instagram, 30, t.editor.instagramPlaceholder]] as const;
 
   return <>
     <div className="page-heading">
@@ -63,7 +63,7 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
           <fieldset disabled={busy}>
             <span className="step-label">YOUR PROFILE</span>
             <h2>{t.editor.heading}</h2>
-            <p className="small account-email">{t.editor.account(me.user.email)}</p>
+            <p className="small account-email">{t.editor.account(me.user.student_id || me.user.email)}</p>
             <div className="form-grid">
               {field('nickname', t.editor.nickname, true, 30)}
               <label className="field"><span>{t.editor.age}</span>
@@ -74,6 +74,14 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
                 <select value={profile.zodiac || ''} onChange={e => update('zodiac', e.target.value)}>
                   <option value="">{t.editor.zodiacNone}</option>
                   {SIGN_VALUES.map((value, i) => <option key={value} value={value}>{t.signs[i]}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>{t.editor.mbti}</span>
+                <select value={profile.mbti || ''} onChange={e => update('mbti', e.target.value)}>
+                  <option value="">{t.editor.zodiacNone}</option>
+                  {['INTJ', 'INTP', 'ENTJ', 'ENTP', 'INFJ', 'INFP', 'ENFJ', 'ENFP', 'ISTJ', 'ISFJ', 'ESTJ', 'ESFJ', 'ISTP', 'ISFP', 'ESTP', 'ESFP'].map(value => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
                 </select>
               </label>
               {field('major', t.editor.major, false, 80)}

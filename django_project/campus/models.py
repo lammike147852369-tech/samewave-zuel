@@ -30,6 +30,7 @@ class UserInformation(models.Model):
                                          validators=[MinValueValidator(1), MaxValueValidator(120)])
     country = models.CharField('国家或地区', max_length=50, blank=True, default='')
     zodiac = models.CharField('星座', max_length=10, blank=True, default='')
+    mbti = models.CharField('MBTI', max_length=4, blank=True, default='')
     major = models.CharField('专业', max_length=80, blank=True, default='')
     year = models.CharField('年级', max_length=20, blank=True, default='')
     bio = models.TextField('个人介绍', max_length=500, blank=True, default='')
@@ -39,10 +40,10 @@ class UserInformation(models.Model):
     student_id = EncryptedTextField('学生 ID（加密）', max_length=40, blank=True, default='')
     student_id_hash = models.CharField('学号去重摘要', max_length=64, unique=True,
                                       null=True, blank=True, editable=False)
-    whatsapp = EncryptedTextField('WhatsApp（加密）', max_length=16, blank=True, default='',
-                                 validators=[RegexValidator(r'^\+[1-9]\d{6,14}$', '请填写含国家区号的号码。')])
-    instagram = EncryptedTextField('Instagram（加密）', max_length=30, blank=True, default='',
-                                  validators=[RegexValidator(r'^[A-Za-z0-9._]{1,30}$', 'Instagram 用户名格式无效。')])
+    whatsapp = EncryptedTextField('微信号（加密）', max_length=30, blank=True, default='',
+                                  validators=[RegexValidator(r'^[A-Za-z0-9_.+-]{1,30}$', '微信号格式无效。')])
+    instagram = EncryptedTextField('抖音号（加密）', max_length=30, blank=True, default='',
+                                   validators=[RegexValidator(r'^[A-Za-z0-9._-]{1,30}$', '抖音号格式无效。')])
     avatar_media_id = models.UUIDField('头像引用', null=True, blank=True)
     photo_media_ids = models.JSONField('生活照片引用', default=list, blank=True, validators=[validate_photo_ids])
     version = models.PositiveIntegerField('资料版本', default=0)
@@ -71,12 +72,12 @@ class UserInformation(models.Model):
         if kwargs.get('update_fields') is not None:
             raise ValidationError('用户信息需完整保存，以保持学号摘要与加密字段一致。')
         self.email = self.email.strip().lower()
-        for name in ('nickname', 'country', 'zodiac', 'major', 'year', 'bio', 'student_id', 'instagram'):
+        for name in ('nickname', 'country', 'zodiac', 'mbti', 'major', 'year', 'bio', 'student_id', 'whatsapp', 'instagram'):
             value = getattr(self, name)
             if isinstance(value, str):
                 setattr(self, name, value.strip())
-        if isinstance(self.whatsapp, str):
-            self.whatsapp = re.sub(r'[\s()\-]', '', self.whatsapp)
+        if isinstance(self.mbti, str):
+            self.mbti = self.mbti.upper()
         if isinstance(self.instagram, str):
             self.instagram = self.instagram.removeprefix('@')
         # Validate the raw list before normalization so invalid types/lengths

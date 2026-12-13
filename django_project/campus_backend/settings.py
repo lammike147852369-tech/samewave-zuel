@@ -104,10 +104,10 @@ X_FRAME_OPTIONS = 'DENY'
 CSRF_FAILURE_VIEW = 'campus.api.csrf_failure'
 # Square pictures may be up to 8 MiB (raw body); the API checks a tighter limit for every other route.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024 + 1024
-# Nearby only works inside this circle. The default centre is the owner's Google Maps point for the
-# UNM Semenyih campus (confirmed 2026-11-21), radius 3 km. Format: CAMPUS_CENTER="latitude,longitude".
+# Nearby only works inside this circle. Default centre is Zhongnan University of Economics and Law
+# (Nanhu Campus, Wuhan), radius 3 km. Format: CAMPUS_CENTER="latitude,longitude".
 try:
-    CAMPUS_CENTER = tuple(float(x) for x in os.environ.get('CAMPUS_CENTER', '2.9438,101.8734').split(','))
+    CAMPUS_CENTER = tuple(float(x) for x in os.environ.get('CAMPUS_CENTER', '30.4737,114.3834').split(','))
     CAMPUS_RADIUS_KM = float(os.environ.get('CAMPUS_RADIUS_KM', '3'))
     if len(CAMPUS_CENTER) != 2 or not -90 <= CAMPUS_CENTER[0] <= 90 or not -180 <= CAMPUS_CENTER[1] <= 180 or not 0 < CAMPUS_RADIUS_KM <= 50:
         raise ValueError
@@ -122,15 +122,19 @@ if CAMPUS_BEHIND_PROXY:
 CAMPUS_RUNTIME_DIR = RUNTIME_DIR / 'django-campus'
 CAMPUS_DATABASE_URL = os.environ.get('CAMPUS_DATABASE_URL', '')
 CAMPUS_MAIL_MODE = os.environ.get('MAIL_MODE', 'development' if DEBUG else 'disabled')
+ALLOW_INSECURE_HTTP = os.environ.get('ALLOW_INSECURE_HTTP', '') == '1'
 if not DEBUG:
-    # Django's own CSRF check accepts only these HTTPS origins; the student API checks Origin too.
-    CSRF_TRUSTED_ORIGINS = ['https://' + host for host in ALLOWED_HOSTS]
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = True
-    SECURE_HSTS_SECONDS = 31536000
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    # Django's own CSRF check accepts only these origins; the student API checks Origin too.
+    scheme = 'http://' if ALLOW_INSECURE_HTTP else 'https://'
+    extra_origins = [x.strip() for x in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',') if x.strip()]
+    CSRF_TRUSTED_ORIGINS = [scheme + host for host in ALLOWED_HOSTS] + extra_origins
+    if not ALLOW_INSECURE_HTTP:
+        SESSION_COOKIE_SECURE = True
+        CSRF_COOKIE_SECURE = True
+        SECURE_SSL_REDIRECT = True
+        SECURE_HSTS_SECONDS = 31536000
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+        SECURE_HSTS_PRELOAD = True
 
 # Do not let runserver access logs expose deletion receipts in query strings.
 LOGGING = {'version': 1, 'disable_existing_loggers': False,

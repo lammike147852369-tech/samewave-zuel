@@ -232,7 +232,7 @@ class CampusAreaConfigTest(TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith('CAMPUS_')}
             env.update(DJANGO_SETTINGS_MODULE='campus_backend.settings', **extra)
             return subprocess.run([sys.executable, '-c', code], cwd=root, env=env, capture_output=True, text=True)
-        self.assertEqual(run().stdout.strip(), '(2.9438, 101.8734) 3.0')  # the owner's campus point, 3 km
+        self.assertEqual(run().stdout.strip(), '(30.4737, 114.3834) 3.0')  # default campus point, 3 km
         self.assertEqual(run(CAMPUS_CENTER='1.5, 103.5', CAMPUS_RADIUS_KM='1.5').stdout.strip(), '(1.5, 103.5) 1.5')
         for bad in ({'CAMPUS_CENTER': 'somewhere'}, {'CAMPUS_CENTER': '95,101'}, {'CAMPUS_CENTER': '3'}, {'CAMPUS_RADIUS_KM': '0'}, {'CAMPUS_RADIUS_KM': '500'}):
             result = run(**bad)

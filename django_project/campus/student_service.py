@@ -4,7 +4,7 @@ from django.db import IntegrityError
 from . import chat, events, matching, nearby, pictures, square, videos
 from .services import Campus, Error
 
-PROFILE_FIELDS = ('nickname', 'age', 'country', 'zodiac', 'major', 'year', 'bio',
+PROFILE_FIELDS = ('nickname', 'age', 'country', 'zodiac', 'mbti', 'major', 'year', 'bio',
                   'interests', 'country_visible', 'zodiac_visible')
 PRIVATE_FIELDS = ('student_id', 'whatsapp', 'instagram')
 
@@ -51,7 +51,7 @@ class DjangoCampus(Campus):
         from .models import UserInformation
         # Login rate limits and failed verification attempts must commit just as
         # in the original service. They never write user information.
-        if path in ('/auth/email-code', '/auth/verify', '/config', '/me/deletion-status'):
+        if path in ('/auth/email-code', '/auth/verify', '/auth/register', '/auth/login', '/config', '/me/deletion-status'):
             return super().dispatch(method, path, payload, token, csrf, ip)
         with self.db.transaction() as db:
             if path == '/me/user-information':
