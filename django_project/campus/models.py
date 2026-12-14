@@ -264,6 +264,7 @@ class SquareVideo(models.Model):
     duration_ms = models.PositiveIntegerField('时长（毫秒）', default=0)
     attempts = models.PositiveSmallIntegerField('处理次数', default=0)
     failure = models.CharField('失败原因', max_length=120, blank=True, default='')
+    locked_until = models.DateTimeField('转码租约到期', null=True, blank=True, db_index=True)
     created_at = models.DateTimeField('上传时间', auto_now_add=True)
     expires_at = models.DateTimeField('未使用到期', null=True, blank=True, db_index=True)
 
