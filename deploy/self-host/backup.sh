@@ -12,6 +12,7 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 # Your Azure storage account name, from /etc/samewave/backup.env (SAMEWAVE_BACKUP_ACCOUNT=...).
+# shellcheck source=/dev/null
 [ -f /etc/samewave/backup.env ] && . /etc/samewave/backup.env
 ACCOUNT="${SAMEWAVE_BACKUP_ACCOUNT:?Set SAMEWAVE_BACKUP_ACCOUNT in /etc/samewave/backup.env}"
 CONTAINER=backups
@@ -83,10 +84,14 @@ restore_test() {
   echo "== Restore test of $folder from Blob =="
   for part in db.dump photos.tar.gz SHA256SUMS; do download "$folder/$part" "$WORK/$folder-$part"; done
   (cd "$WORK" && sha256sum -c "$folder-SHA256SUMS" --quiet) && echo "  checksums match"
-  chmod 755 "$WORK"; chmod 644 "$WORK/$folder-db.dump"  # postgres must read the dump
+  chmod 700 "$WORK"
+  chmod 600 "$WORK/$folder-db.dump"
   sudo -u postgres dropdb --if-exists "$scratch"
   sudo -u postgres createdb "$scratch"
-  sudo -u postgres pg_restore --no-owner --exit-on-error -d "$scratch" "$WORK/$folder-db.dump"
+  # Intended: root opens the root-only (600) dump file as stdin so the postgres user never needs
+  # directory or file read permissions on $WORK or the dump file.
+  # shellcheck disable=SC2024
+  sudo -u postgres pg_restore --no-owner --exit-on-error -Fc -d "$scratch" < "$WORK/$folder-db.dump"
   tables="$(sudo -u postgres psql -d "$scratch" -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")"
   rows="$(sudo -u postgres psql -d "$scratch" -tAc "SELECT count(*) FROM django_migrations")"
   echo "  restored database: $tables tables, $rows applied migrations"
