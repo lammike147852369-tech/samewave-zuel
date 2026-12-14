@@ -450,3 +450,224 @@ class ReportAndModerationTest(VideoFixture, TestCase):
         self.assertTrue(Post.objects.get(pk=post).removed)
         self.assertEqual(self.stored(video_id), (False, False))
         self.assertFalse(SquarePicture.objects.exists())
+
+
+class ProtocolWhitelistAndLeaseLockTest(VideoFixture, TestCase):
+    """Protocol whitelist and cross-transaction lease/fencing tests that run without ffmpeg."""
+
+    def _queue_video(self, student, body=b'fake-video-bytes'):
+        video_id = videos.uid()
+        now = videos._now(self.app)
+        video = SquareVideo.objects.create(
+            id=video_id,
+            owner=student.id,
+            status='processing',
+            size=len(body),
+            received=len(body),
+            width=640,
+            height=360,
+            duration_ms=2000,
+            expires_at=now + videos.UNUSED_LIFETIME,
+        )
+        part = videos._part(self.app, video.id)
+        part.write_bytes(body)
+        return video, part
+
+    def _fake_transcode_success(self, payload=b'mp4-bytes', poster=b'\xff\xd8\xffposter'):
+        def _impl(source, target):
+            target.write_bytes(payload)
+            return poster, {'width': 640, 'height': 360, 'duration': 2.0}
+        return _impl
+
+    def test_probe_and_transcode_pass_protocol_whitelist(self):
+        import json
+
+        commands = []
+        probe_payload = json.dumps({
+            'format': {'format_name': 'mov,mp4', 'duration': '2.0'},
+            'streams': [{'codec_type': 'video', 'codec_name': 'h264', 'width': 640, 'height': 360}],
+        }).encode()
+        png_bytes = other('PNG')
+
+        def fake_run(cmd, capture_output=True, timeout=None, check=False):
+            commands.append(list(cmd))
+            if cmd[0] == '/fake/ffprobe':
+                return subprocess.CompletedProcess(cmd, 0, stdout=probe_payload, stderr=b'')
+            if 'pipe:1' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=png_bytes, stderr=b'')
+            return subprocess.CompletedProcess(cmd, 0, stdout=b'', stderr=b'')
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'in.part'
+            target = Path(folder) / 'out.mp4'
+            source.write_bytes(b'raw')
+            with patch.object(videos, '_require_tools', return_value=('/fake/ffmpeg', '/fake/ffprobe')), \
+                    patch.object(videos.subprocess, 'run', side_effect=fake_run):
+                info = videos.probe(source)
+                self.assertEqual(info, {'width': 640, 'height': 360, 'duration': 2.0})
+                poster, result = videos.transcode(source, target)
+                self.assertEqual(poster[:3], b'\xff\xd8\xff')
+                self.assertEqual(result, {'width': 640, 'height': 360, 'duration': 2.0})
+
+        # commands: [0] direct probe, [1] mp4 transcode, [2] target probe, [3] pipe:1 frame extraction
+        self.assertEqual(len(commands), 4)
+        for probe_cmd in (commands[0], commands[2]):
+            idx = probe_cmd.index('-protocol_whitelist')
+            self.assertEqual(probe_cmd[idx + 1], 'file')
+            self.assertLess(idx, len(probe_cmd) - 1)
+
+        mp4_cmd = commands[1]
+        mp4_wl = mp4_cmd.index('-protocol_whitelist')
+        self.assertEqual(mp4_cmd[mp4_wl + 1], 'file')
+        self.assertLess(mp4_wl, mp4_cmd.index('-i'))
+
+        frame_cmd = commands[3]
+        frame_wl = frame_cmd.index('-protocol_whitelist')
+        self.assertEqual(frame_cmd[frame_wl + 1], 'file,pipe')
+        self.assertLess(frame_wl, frame_cmd.index('-i'))
+
+    def test_active_lease_blocks_duplicate_claim_and_allows_second_video_in_parallel(self):
+        a = Student(self, 'a', ['摄影'])
+        v1, part1 = self._queue_video(a, b'first-video')
+        v2, part2 = self._queue_video(a, b'second-video')
+        seen = []
+
+        def transcode_with_concurrent_worker(source, target):
+            seen.append(source.stem)
+            if source.stem == v1.id:
+                row1 = SquareVideo.objects.get(pk=v1.id)
+                self.assertIsNotNone(row1.locked_until)
+                self.assertEqual(row1.attempts, 1)
+                # Worker 2 runs while Worker 1 holds v1's lease: must skip v1 and claim v2 instead.
+                self.assertTrue(videos.process_next(self.app))
+                # Queue now has no other unlocked video, so a third worker call returns False.
+                self.assertFalse(videos.process_next(self.app))
+                row1.refresh_from_db()
+                self.assertEqual((row1.status, row1.attempts), ('processing', 1))
+                self.assertTrue(part1.is_file())
+            target.write_bytes(b'encoded-' + source.stem.encode())
+            return b'\xff\xd8\xffposter', {'width': 640, 'height': 360, 'duration': 2.0}
+
+        with patch.object(videos, 'transcode', side_effect=transcode_with_concurrent_worker):
+            self.assertTrue(videos.process_next(self.app))
+
+        self.assertEqual(seen, [v1.id, v2.id])
+        v1.refresh_from_db()
+        v2.refresh_from_db()
+        self.assertEqual((v1.status, v1.attempts, v1.locked_until), ('ready', 1, None))
+        self.assertEqual((v2.status, v2.attempts, v2.locked_until), ('ready', 1, None))
+        self.assertFalse(part1.exists())
+        self.assertFalse(part2.exists())
+        self.assertEqual(self.stored(v1.id), (True, True))
+        self.assertEqual(self.stored(v2.id), (True, True))
+
+    def test_retryable_failure_releases_lease_immediately_and_fails_at_max_attempts(self):
+        a = Student(self, 'a', ['摄影'])
+        v1, part1 = self._queue_video(a)
+        retryable = videos.Unprocessable('视频处理超时，请换一个较短或较小的视频。', retry=True)
+
+        with patch.object(videos, 'transcode', side_effect=retryable):
+            self.assertTrue(videos.process_next(self.app))
+            v1.refresh_from_db()
+            self.assertEqual((v1.status, v1.attempts, v1.locked_until), ('processing', 1, None))
+            self.assertTrue(part1.is_file())
+
+            # Immediately retryable without waiting for LEASE_LIFETIME; hits MAX_ATTEMPTS -> failed.
+            self.assertTrue(videos.process_next(self.app))
+            v1.refresh_from_db()
+            self.assertEqual((v1.status, v1.attempts, v1.locked_until), ('failed', videos.MAX_ATTEMPTS, None))
+            self.assertEqual(v1.failure, '视频处理超时，请换一个较短或较小的视频。')
+            self.assertFalse(part1.exists())
+
+        # Non-retryable error fails on the first attempt and deletes .part.
+        v2, part2 = self._queue_video(a)
+        fatal = videos.Unprocessable(videos.UNREADABLE, retry=False)
+        with patch.object(videos, 'transcode', side_effect=fatal):
+            self.assertTrue(videos.process_next(self.app))
+        v2.refresh_from_db()
+        self.assertEqual((v2.status, v2.attempts, v2.locked_until), ('failed', 1, None))
+        self.assertFalse(part2.exists())
+
+    def test_crashed_worker_lease_is_reclaimed_only_after_expiry(self):
+        a = Student(self, 'a', ['摄影'])
+        v, part = self._queue_video(a)
+
+        # Simulate a hard worker crash during transcode that leaves locked_until set.
+        with patch.object(videos, 'transcode', side_effect=RuntimeError('worker killed')):
+            with self.assertRaises(RuntimeError):
+                videos.process_next(self.app)
+
+        v.refresh_from_db()
+        self.assertEqual((v.status, v.attempts), ('processing', 1))
+        self.assertIsNotNone(v.locked_until)
+        self.assertTrue(part.is_file())
+
+        # Before lease expiry, another worker must not reclaim it.
+        lease_seconds = int(videos.LEASE_LIFETIME.total_seconds())
+        self.clock[0] += lease_seconds - 1
+        with patch.object(videos, 'transcode', side_effect=self._fake_transcode_success()):
+            self.assertFalse(videos.process_next(self.app))
+            v.refresh_from_db()
+            self.assertEqual((v.status, v.attempts), ('processing', 1))
+            self.assertTrue(part.is_file())
+
+            # Once clock passes LEASE_LIFETIME, a new worker reclaims and finishes it.
+            self.clock[0] += 2
+            self.assertTrue(videos.process_next(self.app))
+
+        v.refresh_from_db()
+        self.assertEqual((v.status, v.attempts, v.locked_until), ('ready', 2, None))
+        self.assertFalse(part.exists())
+        self.assertEqual(self.stored(v.id), (True, True))
+
+    def test_stale_lease_fencing_blocks_delayed_fail_and_delayed_completion(self):
+        a = Student(self, 'a', ['摄影'])
+        lease_seconds = int(videos.LEASE_LIFETIME.total_seconds())
+
+        # 1. Delayed failure from stale Worker 1 must not mark failed or delete .part.
+        v1, part1 = self._queue_video(a, b'keep-for-worker-2')
+        new_lease_1 = videos._now(self.app) + videos.LEASE_LIFETIME + videos.LEASE_LIFETIME
+
+        def stale_fail_transcode(source, target):
+            # Lease expired and Worker 2 took over while Worker 1 was stalled.
+            SquareVideo.objects.filter(pk=v1.id).update(attempts=2, locked_until=new_lease_1)
+            raise videos.Unprocessable('stale worker error', retry=False)
+
+        with patch.object(videos, 'transcode', side_effect=stale_fail_transcode):
+            self.assertTrue(videos.process_next(self.app))
+
+        v1.refresh_from_db()
+        self.assertEqual((v1.status, v1.attempts, v1.failure), ('processing', 2, ''))
+        self.assertEqual(v1.locked_until, new_lease_1)
+        self.assertTrue(part1.is_file())
+
+        # Direct stale _fail call with old attempts/lease also updates 0 rows and keeps .part.
+        videos._fail(self.app, v1.id, 'late fail', attempts=1, claimed_until=videos._now(self.app))
+        v1.refresh_from_db()
+        self.assertEqual((v1.status, v1.attempts, v1.locked_until), ('processing', 2, new_lease_1))
+        self.assertTrue(part1.is_file())
+
+        # 2. Delayed completion from stale Worker 1 must not write stores or delete .part.
+        v2, part2 = self._queue_video(a, b'worker-2-source')
+        # Clear v1 so v2 is the only queued item for clarity.
+        SquareVideo.objects.filter(pk=v1.id).delete()
+        part1.unlink(missing_ok=True)
+        worker2_lease = []
+
+        def stale_complete_transcode(source, target):
+            target.write_bytes(b'stale-mp4-output')
+            # Advance past Worker 1's lease and simulate Worker 2 claiming v2.
+            self.clock[0] += lease_seconds + 10
+            now = videos._now(self.app)
+            lease2 = now + videos.LEASE_LIFETIME
+            SquareVideo.objects.filter(pk=v2.id).update(attempts=2, locked_until=lease2)
+            worker2_lease.append(lease2)
+            return b'\xff\xd8\xffstale-poster', {'width': 320, 'height': 180, 'duration': 1.0}
+
+        with patch.object(videos, 'transcode', side_effect=stale_complete_transcode):
+            self.assertTrue(videos.process_next(self.app))
+
+        v2.refresh_from_db()
+        self.assertEqual((v2.status, v2.attempts, v2.locked_until), ('processing', 2, worker2_lease[0]))
+        self.assertEqual(self.stored(v2.id), (False, False))
+        self.assertTrue(part2.is_file())

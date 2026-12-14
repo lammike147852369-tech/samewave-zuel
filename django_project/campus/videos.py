@@ -35,6 +35,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from django.db import connection, transaction
+from django.db.models import F, Q
 from PIL import Image
 from .services import Error, uid
 
@@ -50,6 +51,7 @@ VIDEO_CODECS = {'h264', 'hevc', 'vp8', 'vp9', 'av1', 'mpeg4'}
 PER_HOUR, PER_DAY, MAX_UNPOSTED = 5, 15, 2
 UNUSED_LIFETIME = timedelta(hours=2)
 PROBE_TIMEOUT, ENCODE_TIMEOUT, MAX_ATTEMPTS = 20, 900, 2
+LEASE_LIFETIME = timedelta(seconds=ENCODE_TIMEOUT + 120)
 PLAY_SLICE = 1024 * 1024  # bytes per playback response
 
 NOT_VISIBLE = '视频不存在或不可见。'
@@ -112,7 +114,8 @@ def probe(path):
     """Read the real format with ffprobe. Returns {'width', 'height', 'duration'} or raises Error(400)."""
     _, ffprobe = _require_tools()
     try:
-        done = subprocess.run([ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', str(path)],
+        done = subprocess.run([ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams',
+                               '-protocol_whitelist', 'file', str(path)],
                               capture_output=True, timeout=PROBE_TIMEOUT, check=False)
         info = json.loads(done.stdout or b'{}') if done.returncode == 0 else {}
     except (subprocess.TimeoutExpired, OSError, ValueError):
@@ -154,7 +157,8 @@ def transcode(source, target):
     ffmpeg, _ = _require_tools()
     fit = (f"scale=w='min({OUTPUT_SIDE},iw)':h='min({OUTPUT_SIDE},ih)'"
            ":force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p")
-    _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', '-i', str(source),
+    _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-threads', '1',
+          '-protocol_whitelist', 'file', '-i', str(source),
           '-map', '0:v:0', '-map', '0:a:0?', '-t', str(MAX_SECONDS + 1),
           '-map_metadata', '-1', '-map_metadata:s:v', '-1', '-map_metadata:s:a', '-1', '-map_chapters', '-1',
           '-sn', '-dn', '-vf', fit, '-fpsmax', str(OUTPUT_FPS),
@@ -167,7 +171,8 @@ def transcode(source, target):
     except Error:
         raise Unprocessable(UNREADABLE) from None
     moment = min(1.0, result['duration'] / 2)
-    frame = _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-ss', f'{moment:.2f}', '-i', str(target),
+    frame = _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-ss', f'{moment:.2f}',
+                  '-protocol_whitelist', 'file,pipe', '-i', str(target),
                   '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], PROBE_TIMEOUT)
     try:
         with Image.open(io.BytesIO(frame)) as image:
@@ -309,29 +314,44 @@ def attach(video, post):
 
 # ---- Background worker ------------------------------------------------------------------------
 
-def _fail(app, video_id, message):
+def _fail(app, video_id, message, attempts=None, claimed_until=None):
     from .models import SquareVideo
+    filters = {'pk': video_id, 'status': 'processing'}
+    if attempts is not None:
+        filters['attempts'] = attempts
+    if claimed_until is not None:
+        filters['locked_until'] = claimed_until
     with transaction.atomic():
-        SquareVideo.objects.filter(pk=video_id, status='processing').update(status='failed', failure=message[:120])
-    _part(app, video_id).unlink(missing_ok=True)
+        updated = SquareVideo.objects.filter(**filters).update(
+            status='failed', failure=message[:120], locked_until=None)
+    if updated > 0:
+        _part(app, video_id).unlink(missing_ok=True)
 
 
 def process_next(app):
     """Re-encode the oldest queued video. Returns False when the queue is empty."""
     from .models import SquareVideo
+    now = _now(app)
+    lease_until = now + LEASE_LIFETIME
+    claimable = Q(locked_until__isnull=True) | Q(locked_until__lte=now)
     with transaction.atomic():
-        query = SquareVideo.objects.filter(status='processing').order_by('created_at')
-        if connection.vendor == 'postgresql':
-            query = query.select_for_update(skip_locked=True)
-        video = query.first()
-        if video is None:
-            return False
-        video.attempts += 1
-        video.save(update_fields=['attempts'])
-        video_id, attempts = video.id, video.attempts
+        while True:
+            query = SquareVideo.objects.filter(status='processing').filter(claimable).order_by('created_at')
+            if connection.vendor == 'postgresql':
+                query = query.select_for_update(skip_locked=True)
+            candidate = query.first()
+            if candidate is None:
+                return False
+            claimed = SquareVideo.objects.filter(pk=candidate.id, status='processing').filter(claimable).update(
+                attempts=F('attempts') + 1, locked_until=lease_until)
+            if claimed == 0:
+                continue
+            candidate.refresh_from_db(fields=['attempts', 'locked_until'])
+            video_id, attempts, claimed_until = candidate.id, candidate.attempts, candidate.locked_until
+            break
     source = _part(app, video_id)
     if attempts > MAX_ATTEMPTS or not source.is_file():
-        _fail(app, video_id, '视频处理失败，请换一个视频再试。')
+        _fail(app, video_id, '视频处理失败，请换一个视频再试。', attempts=attempts, claimed_until=claimed_until)
         return True
     work = Path(tempfile.mkdtemp(prefix='work-', dir=_incoming(app)))
     try:
@@ -340,20 +360,26 @@ def process_next(app):
             poster, result = transcode(source, target)
         except Unprocessable as problem:
             if not problem.retry or attempts >= MAX_ATTEMPTS:
-                _fail(app, video_id, problem.message)
+                _fail(app, video_id, problem.message, attempts=attempts, claimed_until=claimed_until)
+            else:
+                SquareVideo.objects.filter(
+                    pk=video_id, status='processing', attempts=attempts, locked_until=claimed_until
+                ).update(locked_until=None)
             return True  # a retry stays queued
         video_store, poster_store = stores(app)
         with transaction.atomic():
-            video = SquareVideo.objects.select_for_update().filter(pk=video_id, status='processing').first()
-            if video is None:  # cancelled or expired meanwhile
+            video = SquareVideo.objects.select_for_update().filter(
+                pk=video_id, status='processing', attempts=attempts, locked_until=claimed_until).first()
+            if video is None:  # cancelled, expired, or reclaimed by another worker
                 return True
             video_store.put_file(video.id, target)
             poster_store.put(video.id, poster)
             video.status, video.width, video.height = 'ready', result['width'], result['height']
             video.duration_ms = int(result['duration'] * 1000)
+            video.locked_until = None
             if video.post_id is None:
                 video.expires_at = max(video.expires_at or _now(app), _now(app) + timedelta(hours=1))
-            video.save(update_fields=['status', 'width', 'height', 'duration_ms', 'expires_at'])
+            video.save(update_fields=['status', 'width', 'height', 'duration_ms', 'expires_at', 'locked_until'])
         source.unlink(missing_ok=True)
         return True
     finally:
