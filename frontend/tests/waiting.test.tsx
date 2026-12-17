@@ -16,8 +16,7 @@ beforeEach(() => {
   me = fresh('pending'); loggedIn = false; asked = 0; localStorage.clear(); request.mockReset();
   request.mockImplementation(async (path, method = 'GET') => {
     if (path === '/config') return {development: true, mail_mode: 'development', minimum_age: '18', verification_policy_configured: true, django_csrf: 'test'};
-    if (path === '/auth/email-code') return {};
-    if (path === '/auth/verify') {loggedIn = true; return {csrf: 'session-test'};}
+    if (path === '/auth/login') {loggedIn = true; return {csrf: 'session-test'};}
     if (path === '/me' && method === 'GET') {if (!loggedIn) throw new ApiError('请先登录', 401); return me;}
     if (path === '/me/verification' && method === 'POST') {asked += 1; me = {...me, verification: {status: 'pending', expires: null}}; return {status: 'pending'};}
     throw new Error('Unexpected API request: ' + method + ' ' + path);
@@ -34,13 +33,12 @@ it('knows when a student counts as approved', () => {
     .toEqual(['pending', 'rejected', 'expired', 'ask']);
 });
 
-it('signs in with only email and code, then waits for approval with nothing else open', async () => {
+it('signs in with only student ID and password, then waits for approval with nothing else open', async () => {
   const user = userEvent.setup();
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await user.type(await screen.findByLabelText('邮箱'), 'newcomer@example.test');
-  await user.click(screen.getByRole('button', {name: '获取邮箱验证码'}));
-  await user.type(screen.getByLabelText('六位验证码'), '123456');
-  await user.click(screen.getByRole('button', {name: '登录 / 创建账号 →'}));
+  await user.type(await screen.findByLabelText('学生 ID'), 'NEW1');
+  await user.type(screen.getByLabelText('密码'), 'test-pass-1');
+  await user.click(screen.getByRole('button', {name: '登录 →'}));
   expect(await screen.findByRole('heading', {name: '已登录，正在等待审核'})).toBeVisible();
   expect(screen.getByText(/newcomer@example.test/)).toBeVisible();
   expect(screen.getByText('等待审核通过').closest('li')).toHaveAttribute('aria-current', 'step');
@@ -60,7 +58,7 @@ it('opens the profile once approved, with only nickname and age required', async
   await user.click(screen.getByRole('button', {name: '检查审核状态'}));
   expect(await screen.findByLabelText('昵称')).toBeRequired();
   expect(screen.getByLabelText('年龄')).toBeRequired();
-  for (const name of ['学生 ID · 选填', 'WhatsApp（含国家区号） · 选填', 'Instagram 用户名 · 选填']) expect(screen.getByLabelText(name)).not.toBeRequired();
+  for (const name of ['学生 ID · 选填', '微信号 · 选填', '抖音号 · 选填']) expect(screen.getByLabelText(name)).not.toBeRequired();
   expect(screen.queryByRole('button', {name: '提交在校核验'})).toBeNull();  // verification already happened
 });
 

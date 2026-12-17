@@ -11,6 +11,128 @@
     }
   ],
   "paths": {
+    "/auth/register": {
+      "post": {
+        "summary": "学生 ID 注册（主流程）：创建账号并建立会话。/auth/email-code 与 /auth/verify 仍保留以兼容旧客户端",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Django CSRF token from GET /config; requires the matching csrftoken cookie."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "student_id",
+                  "password"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "student_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                    "description": "学生 ID；服务端先做 NFKC 归一化，大小写不敏感。"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功；设置 campus_session Cookie 并返回 csrf（X-Campus-CSRF 令牌）和 request_id"
+          },
+          "400": {
+            "description": "学生 ID 或密码格式无效"
+          },
+          "403": {
+            "description": "同源或 CSRF 校验失败"
+          },
+          "409": {
+            "description": "学生 ID 已注册（大小写不敏感）"
+          },
+          "429": {
+            "description": "请求过快"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "summary": "学生 ID 登录（主流程）：建立会话。/auth/email-code 与 /auth/verify 仍保留以兼容旧客户端",
+        "security": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRFToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Django CSRF token from GET /config; requires the matching csrftoken cookie."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "student_id",
+                  "password"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "student_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$",
+                    "description": "学生 ID；服务端先做 NFKC 归一化，大小写不敏感。"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功；设置 campus_session Cookie 并返回 csrf（X-Campus-CSRF 令牌）和 request_id"
+          },
+          "400": {
+            "description": "学生 ID 或密码格式无效"
+          },
+          "401": {
+            "description": "学生 ID 或密码错误，或账号停用"
+          },
+          "403": {
+            "description": "同源或 CSRF 校验失败"
+          },
+          "429": {
+            "description": "请求过快"
+          }
+        }
+      }
+    },
     "/auth/email-code": {
       "post": {
         "summary": "请求邮箱验证码",
@@ -434,6 +556,12 @@
                       "year": {
                         "type": "string",
                         "maxLength": 20
+                      },
+                      "mbti": {
+                        "type": "string",
+                        "maxLength": 4,
+                        "pattern": "^([IE][NS][FT][JP])?$",
+                        "description": "MBTI 四字母类型，选填；输入大小写不敏感并转为大写，空字符串清除。"
                       }
                     },
                     "additionalProperties": false
@@ -446,11 +574,16 @@
                         "maxLength": 40
                       },
                       "whatsapp": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[A-Za-z0-9_.+-]{1,30}$",
+                        "description": "微信号（字段名沿用 whatsapp）；选填，空字符串清除。"
                       },
                       "instagram": {
                         "type": "string",
-                        "maxLength": 31
+                        "maxLength": 31,
+                        "pattern": "^@?[A-Za-z0-9._-]{1,30}$",
+                        "description": "抖音号（字段名沿用 instagram）；可带前导 @，选填，空字符串清除。"
                       }
                     },
                     "additionalProperties": false
@@ -521,7 +654,7 @@
     },
     "/me/profile/publish": {
       "post": {
-        "summary": "发布符合规则的资料：需在校资格有效、填写昵称和符合准入规则的年龄、照片已审核；联系方式和学生 ID 不再必填（2026-12-10 起）",
+        "summary": "发布符合规则的资料：需在校资格有效、填写昵称和符合准入规则的年龄、照片已审核；联系方式和学生 ID 不再必填（2026-12-10 起）；存在 pending、processing 或 rejected 照片时拒绝发布（409）",
         "security": [
           {
             "sessionCookie": []
@@ -845,7 +978,7 @@
     },
     "/media/{id}/complete": {
       "post": {
-        "summary": "提交照片二进制并处理",
+        "summary": "提交照片二进制并处理：服务端重新编码并剥离元数据，处理完成后立即为 approved（status 'approved'），本人原已批准的头像被新头像替换",
         "security": [
           {
             "sessionCookie": []
@@ -930,7 +1063,7 @@
         ],
         "responses": {
           "200": {
-            "description": "私有衍生图，不缓存，每次鉴权",
+            "description": "私有衍生图；Cache-Control 为 'private, max-age=3600'，每次请求都重新鉴权（不是 no-store）",
             "content": {
               "image/jpeg": {
                 "schema": {
@@ -1377,6 +1510,12 @@
                       "year": {
                         "type": "string",
                         "maxLength": 20
+                      },
+                      "mbti": {
+                        "type": "string",
+                        "maxLength": 4,
+                        "pattern": "^([IE][NS][FT][JP])?$",
+                        "description": "MBTI 四字母类型，选填；输入大小写不敏感并转为大写，空字符串清除。"
                       }
                     },
                     "additionalProperties": false,
@@ -1390,32 +1529,29 @@
                     "properties": {
                       "student_id": {
                         "type": "string",
-                        "maxLength": 40,
-                        "minLength": 1
+                        "maxLength": 40
                       },
                       "whatsapp": {
                         "type": "string",
-                        "minLength": 1
+                        "maxLength": 30,
+                        "pattern": "^[A-Za-z0-9_.+-]{1,30}$",
+                        "description": "微信号（字段名沿用 whatsapp）；选填，空字符串清除。"
                       },
                       "instagram": {
                         "type": "string",
                         "maxLength": 31,
-                        "minLength": 1
+                        "pattern": "^@?[A-Za-z0-9._-]{1,30}$",
+                        "description": "抖音号（字段名沿用 instagram）；可带前导 @，选填，空字符串清除。"
                       }
                     },
-                    "additionalProperties": false,
-                    "required": [
-                      "student_id",
-                      "whatsapp",
-                      "instagram"
-                    ]
+                    "additionalProperties": false
                   }
                 }
               }
             }
           }
         },
-        "description": "JSON 为 {version, profile, private}，首次新增要求昵称、年龄、学生 ID、WhatsApp 和 Instagram；版本必须等于 GET /me 返回值。id、email、campus、头像与照片引用由服务器确定，不接受任意用户编号。修改允许按字段局部提交。"
+        "description": "JSON 为 {version, profile, private}。首次新增仅要求 version 与 profile.nickname、profile.age；private 及其字段均为选填，空字符串清除已保存的值。whatsapp 为微信号、instagram 为抖音号，mbti 选填。版本必须等于 GET /me 返回值。id、email、campus、头像与照片引用由服务器确定，不接受任意用户编号。"
       },
       "patch": {
         "summary": "修改本人用户信息",
@@ -1540,6 +1676,12 @@
                       "year": {
                         "type": "string",
                         "maxLength": 20
+                      },
+                      "mbti": {
+                        "type": "string",
+                        "maxLength": 4,
+                        "pattern": "^([IE][NS][FT][JP])?$",
+                        "description": "MBTI 四字母类型，选填；输入大小写不敏感并转为大写，空字符串清除。"
                       }
                     },
                     "additionalProperties": false
@@ -1552,11 +1694,16 @@
                         "maxLength": 40
                       },
                       "whatsapp": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[A-Za-z0-9_.+-]{1,30}$",
+                        "description": "微信号（字段名沿用 whatsapp）；选填，空字符串清除。"
                       },
                       "instagram": {
                         "type": "string",
-                        "maxLength": 31
+                        "maxLength": 31,
+                        "pattern": "^@?[A-Za-z0-9._-]{1,30}$",
+                        "description": "抖音号（字段名沿用 instagram）；可带前导 @，选填，空字符串清除。"
                       }
                     },
                     "additionalProperties": false
@@ -1566,7 +1713,7 @@
             }
           }
         },
-        "description": "JSON 为 {version, profile, private}，首次新增要求昵称、年龄、学生 ID、WhatsApp 和 Instagram；版本必须等于 GET /me 返回值。id、email、campus、头像与照片引用由服务器确定，不接受任意用户编号。修改允许按字段局部提交。"
+        "description": "JSON 为 {version, profile, private}，仅 version 必填，profile/private 字段可按需局部提交；空字符串清除选填项。whatsapp 为微信号、instagram 为抖音号，mbti 选填。版本必须等于 GET /me 返回值；系统字段由服务器确定。"
       }
     },
     "/matches/suggestions": {

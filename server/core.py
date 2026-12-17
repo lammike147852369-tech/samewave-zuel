@@ -90,17 +90,26 @@ class Database:
             conn.row_factory = sqlite3.Row
             conn.execute('PRAGMA foreign_keys=ON')
             conn.execute('BEGIN IMMEDIATE')
+        callbacks = []
         class Connection:
             def execute(inner, sql, params=()):
                 return conn.execute(sql.replace('?', '%s') if self.pg else sql, params)
+
+            def on_commit(inner, fn):
+                callbacks.append(fn)
+        committed = False
         try:
             yield Connection()
             conn.commit()
+            committed = True
         except BaseException:
             conn.rollback()
             raise
         finally:
             conn.close()
+        if committed:
+            for fn in callbacks:
+                fn()
 
     def lock(self, db, user_id):
         suffix = ' FOR UPDATE' if self.pg else ''
@@ -575,17 +584,23 @@ class Campus:
                         raise Error(409, '上传名额已过期或已使用。')
                     raw = payload.get('_raw', b'')
                     cleaned = self.process_image(raw)
-                    # Files are private; every read goes through authorization above.
-                    self.photos.put(media_id, cleaned)
+                    old_ids = []
                     if row['kind'] == 'avatar':
                         for previous in db.execute("SELECT id FROM media WHERE owner_id=? AND kind='avatar' AND status='approved' AND id<>?", (me, media_id)).fetchall():
                             db.execute("UPDATE media SET status='deleted' WHERE id=?", (previous['id'],))
-                            self.photos.delete(previous['id'])
+                            old_ids.append(previous['id'])
                     db.execute("UPDATE media SET status='approved' WHERE id=?", (media_id,))
+
+                    def write_files(cleaned=cleaned, media_id=media_id, old_ids=old_ids):
+                        # Files are private; every read goes through authorization above.
+                        self.photos.put(media_id, cleaned)
+                        for old_id in old_ids:
+                            self.photos.delete(old_id)
+                    db.on_commit(write_files)
                     return {'id': media_id, 'status': 'approved', 'message': '照片已上传并生效。'}
                 if method == 'DELETE' and not complete:
                     db.execute("UPDATE media SET status='deleted' WHERE id=?", (media_id,))
-                    self.photos.delete(media_id)
+                    db.on_commit(lambda media_id=media_id: self.photos.delete(media_id))
                     return {'deleted': True}
             if method == 'GET' and path.startswith('/profiles/'):
                 target = path.split('/')[-1]
@@ -659,7 +674,7 @@ class Campus:
                 if action == 'approve-photo' and photo['kind'] == 'avatar':
                     for previous in db.execute("SELECT id FROM media WHERE owner_id=? AND kind='avatar' AND status='approved'", (photo['owner_id'],)).fetchall():
                         db.execute("UPDATE media SET status='deleted' WHERE id=?", (previous['id'],))
-                        self.photos.delete(previous['id'])
+                        db.on_commit(lambda old_id=previous['id']: self.photos.delete(old_id))
                 db.execute('UPDATE media SET status=? WHERE id=?', ('approved' if action == 'approve-photo' else 'rejected', target))
             elif action == 'resolve-report':
                 if db.execute("UPDATE reports SET status='resolved' WHERE id=?", (target,)).rowcount != 1:
@@ -674,7 +689,7 @@ class Campus:
                 user = self.db.lock(db, job['user_id'])
                 if user:
                     for m in db.execute('SELECT id FROM media WHERE owner_id=?', (job['user_id'],)).fetchall():
-                        self.photos.delete(m['id'])
+                        db.on_commit(lambda media_id=m['id']: self.photos.delete(media_id))
                     user_row = db.execute('SELECT email FROM users WHERE id=?', (job['user_id'],)).fetchone()
                     db.execute('DELETE FROM email_codes WHERE email=?', (user_row['email'],))
                     db.execute('DELETE FROM users WHERE id=?', (job['user_id'],))
@@ -687,4 +702,4 @@ class Campus:
             live = {r['id'] for r in db.execute("SELECT id FROM media WHERE status<>'deleted'").fetchall()}
             for media_id in self.photos.ids():
                 if media_id not in live:
-                    self.photos.delete(media_id)
+                    db.on_commit(lambda media_id=media_id: self.photos.delete(media_id))

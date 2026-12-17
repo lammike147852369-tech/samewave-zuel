@@ -93,11 +93,18 @@ class ModerationTest(StudentApiFixture, TestCase):
         for _ in range(2):
             photo = self.request('/media/upload-intents', 'POST', {'kind': 'photo'}).json()['id']
             image = io.BytesIO(); Image.new('RGB', (10, 10), 'green').save(image, format='PNG')
-            done = self.client.post('/api/v1/media/' + photo + '/complete', data=image.getvalue(), content_type='image/png',
-                                    HTTP_X_CSRFTOKEN=self.django_csrf, HTTP_X_CAMPUS_CSRF=self.csrf, **self.origin)
+            with self.captureOnCommitCallbacks(execute=True):
+                done = self.client.post('/api/v1/media/' + photo + '/complete', data=image.getvalue(), content_type='image/png',
+                                        HTTP_X_CSRFTOKEN=self.django_csrf, HTTP_X_CAMPUS_CSRF=self.csrf, **self.origin)
             self.assertEqual(done.status_code, 200)
             ids.append(photo)
-        self.assertIn('/admin/moderation/photo/' + ids[0] + '/', self.admin.get('/admin/moderation/').content.decode())
+        # Uploads are approved on arrival; put both back in the queue to exercise the review.
+        with self.app.db.transaction() as db:
+            for media_id in ids:
+                db.execute("UPDATE media SET status='processing' WHERE id=?", (media_id,))
+        queue = self.admin.get('/admin/moderation/').content.decode()
+        for media_id in ids:
+            self.assertIn('/admin/moderation/photo/' + media_id + '/', queue)
         shown = self.admin.get('/admin/moderation/photo/' + ids[0] + '/')
         self.assertEqual((shown.status_code, shown['Content-Type']), (200, 'image/jpeg'))
         self.assertIn('no-store', shown['Cache-Control'])
@@ -108,7 +115,9 @@ class ModerationTest(StudentApiFixture, TestCase):
         status = {m['id']: m['status'] for m in self.request('/me').json()['media']}
         self.assertEqual(status, {ids[0]: 'approved', ids[1]: 'rejected'})
         self.assertEqual(self.actions('photo.reviewed'), [ids[0]])
-        self.assertNotIn(ids[0], self.admin.get('/admin/moderation/').content.decode())
+        queue = self.admin.get('/admin/moderation/').content.decode()
+        for media_id in ids:
+            self.assertNotIn(media_id, queue)
 
     def test_report_is_decrypted_for_review_resolved_and_can_lead_to_a_ban(self):
         with patch.dict(os.environ, POLICY):

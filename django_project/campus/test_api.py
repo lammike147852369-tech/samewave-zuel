@@ -101,15 +101,37 @@ class StudentApiTest(StudentApiFixture, TestCase):
         self.login()
         image=io.BytesIO(); Image.new('RGB',(10,10),'green').save(image,format='PNG')
         photo=self.request('/media/upload-intents','POST',{'kind':'photo'}).json()['id']
-        response=self.client.post('/api/v1/media/'+photo+'/complete',data=image.getvalue(),content_type='image/png',HTTP_X_CSRFTOKEN=self.django_csrf,HTTP_X_CAMPUS_CSRF=self.csrf,**self.origin)
+        with self.captureOnCommitCallbacks(execute=True):
+            response=self.client.post('/api/v1/media/'+photo+'/complete',data=image.getvalue(),content_type='image/png',HTTP_X_CSRFTOKEN=self.django_csrf,HTTP_X_CAMPUS_CSRF=self.csrf,**self.origin)
         self.assertEqual(response.status_code,200)
         response=self.request('/media/'+photo)
         self.assertEqual(response['Content-Type'],'image/jpeg')
-        self.assertIn('no-store',response['Cache-Control'])
+        self.assertEqual(response['Cache-Control'],'private, max-age=3600')
         other=Client(enforce_csrf_checks=True)
         self.assertEqual(self.request('/media/'+photo,client=other).status_code,401)
-        self.assertEqual(self.request('/media/'+photo,'DELETE').status_code,200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.request('/media/'+photo,'DELETE').status_code,200)
         self.assertEqual(self.request('/media/'+photo).status_code,404)
+
+    def test_student_id_register_login_and_mbti_roundtrip(self):
+        creds={'student_id':'Reg-Test_01','password':'Test-only-8v$93k'}
+        response=self.request('/auth/register','POST',creds)
+        self.assertEqual(response.status_code,200,response.content)
+        self.csrf=response.json()['csrf']
+        me=self.request('/me').json()
+        saved=self.request('/me/profile','PATCH',{'version':me['version'],'profile':{'nickname':'注册同学','age':20,'mbti':' intp '}})
+        self.assertEqual(saved.status_code,200,saved.content)
+        self.assertEqual(self.request('/me').json()['profile']['mbti'],'INTP')
+        bad=self.request('/me/profile','PATCH',{'version':self.request('/me').json()['version'],'profile':{'mbti':'XXXX'}})
+        self.assertEqual(bad.status_code,400)
+        self.assertEqual(self.request('/auth/register','POST',dict(creds,student_id='reg-test_01')).status_code,409)
+        self.assertEqual(self.request('/auth/logout','POST').status_code,200)
+        self.assertEqual(self.request('/me').status_code,401)
+        self.assertEqual(self.request('/auth/login','POST',dict(creds,password='wrong-password')).status_code,401)
+        response=self.request('/auth/login','POST',dict(creds,student_id='REG-TEST_01'))
+        self.assertEqual(response.status_code,200,response.content)
+        self.csrf=response.json()['csrf']
+        self.assertEqual(self.request('/me').json()['profile']['mbti'],'INTP')
 
     def test_invalid_request_media_limits_and_no_runtime_file_serving(self):
         self.login()

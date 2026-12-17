@@ -83,7 +83,7 @@ class NativeUserInformationApiTest(StudentApiFixture, TestCase):
     def test_validation_and_failed_orm_write_roll_back_legacy_profile_and_verification(self):
         self.login()
         for changes in ({'profile':{'nickname':'缺少年龄'}},
-                        {'private':{'student_id':'x','whatsapp':'bad','instagram':'ok'}},
+                        {'private':{'student_id':'x','whatsapp':'bad space','instagram':'ok'}},
                         {'profile':{'nickname':'x','age':True}},
                         {'profile':{'nickname':'x','age':21,'interests':['x']*21}}):
             with self.subTest(changes=changes):
@@ -104,19 +104,42 @@ class NativeUserInformationApiTest(StudentApiFixture, TestCase):
         self.assertEqual(self.request('/me').json()['version'],1)
         self.assertEqual(self.request('/me').json()['private']['student_id'],'NATIVE-001')
 
+    def upload(self,media_id):
+        image=io.BytesIO();Image.new('RGB',(8,8),'green').save(image,format='PNG')
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post('/api/v1/media/'+media_id+'/complete',image.getvalue(),content_type='image/png',HTTP_X_CSRFTOKEN=self.django_csrf,HTTP_X_CAMPUS_CSRF=self.csrf,**self.origin)
+
     def test_photo_reference_and_account_deletion_stay_consistent(self):
         self.login();self.create_info()
         photo=self.request('/media/upload-intents','POST',{'kind':'photo'}).json()['id']
-        image=io.BytesIO();Image.new('RGB',(8,8),'green').save(image,format='PNG')
-        response=self.client.post('/api/v1/media/'+photo+'/complete',image.getvalue(),content_type='image/png',HTTP_X_CSRFTOKEN=self.django_csrf,HTTP_X_CAMPUS_CSRF=self.csrf,**self.origin)
+        response=self.upload(photo)
         self.assertEqual(response.status_code,200)
+        self.assertIsNotNone(self.app.photos.get(photo))
         self.assertEqual(UserInformation.objects.get().photo_media_ids,[photo])
-        self.assertEqual(self.request('/media/'+photo,'DELETE').status_code,200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.request('/media/'+photo,'DELETE').status_code,200)
+        self.assertIsNone(self.app.photos.get(photo))
         self.assertEqual(UserInformation.objects.get().photo_media_ids,[])
         self.assertEqual(self.request('/me','DELETE').status_code,200)
         self.assertEqual(UserInformation.objects.count(),0)
-        self.app.cleanup()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.app.cleanup()
         self.assertEqual(self.request('/me/user-information').status_code,401)
+
+    def test_failed_user_information_write_rolls_back_media_and_leaves_files_untouched(self):
+        self.login();self.create_info()
+        avatar1=self.request('/media/upload-intents','POST',{'kind':'avatar'}).json()['id']
+        self.assertEqual(self.upload(avatar1).status_code,200)
+        self.assertIsNotNone(self.app.photos.get(avatar1))
+        self.assertEqual(UserInformation.objects.get().avatar_media_id.hex,avatar1.replace('-',''))
+        avatar2=self.request('/media/upload-intents','POST',{'kind':'avatar'}).json()['id']
+        with patch.object(UserInformation,'save',side_effect=ValidationError('injected failure')):
+            self.assertEqual(self.upload(avatar2).status_code,409)
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.request('/media/'+avatar1,'DELETE').status_code,409)
+        self.assertIsNotNone(self.app.photos.get(avatar1))
+        self.assertIsNone(self.app.photos.get(avatar2))
+        self.assertEqual(UserInformation.objects.get().avatar_media_id.hex,avatar1.replace('-',''))
 
     def test_changed_student_id_keeps_verification_and_preserves_version(self):
         # Since 2026-12-10 the owner approves the school email before the profile, so a

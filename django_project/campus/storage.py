@@ -37,6 +37,9 @@ class DjangoDomainDatabase:
         with transaction.atomic(using=self.alias):
             yield self
 
+    def on_commit(self, fn):
+        transaction.on_commit(fn, using=self.alias)
+
     def lock(self, db, user_id):
         suffix = ' FOR UPDATE' if self.pg else ''
         return db.execute('SELECT * FROM users WHERE id=?' + suffix, (user_id,)).fetchone()
