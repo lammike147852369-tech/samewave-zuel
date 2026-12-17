@@ -5,13 +5,14 @@ import CampusPage from '../app/page';
 import {I18nProvider} from '../i18n';
 import {ApiError, CampusApi, Me, Suggestion} from '../lib/api';
 
-const me: Me = {user_information_exists: true, user: {id: 'me', email: 'student@example.test', campus: 'unm'}, profile: {nickname: '小林', age: 21, interests: ['观鸟', '咖啡']}, private: {student_id: 'TEST1', whatsapp: '+60123456789', instagram: 'student_test'}, version: 1, visibility: 'published', verification: {status: 'approved', expires: 4102444800}, media: [], csrf: 'session-test'};
+const baseMe: Me = {user_information_exists: true, user: {id: 'me', email: 'student@example.test', campus: 'unm'}, profile: {nickname: '小林', age: 21, interests: ['观鸟', '咖啡']}, private: {student_id: 'TEST1', whatsapp: '+60123456789', instagram: 'student_test'}, version: 1, visibility: 'published', verification: {status: 'approved', expires: 4102444800}, media: [], csrf: 'session-test'};
 const person = (id: string, nickname: string, shared: string[], rare: string[] = []): Suggestion => ({id, nickname, age: 22, interests: shared, photos: [], shared_interests: shared, rare_shared_interests: rare, liked: false});
+let me: Me = baseMe;
 let suggestions: Suggestion[], matches: Suggestion[], eligible: boolean, likesBack: boolean;
 const request = vi.spyOn(CampusApi.prototype, 'request');
 beforeEach(() => {
   suggestions = [person('a', 'Amir', ['观鸟', '咖啡'], ['观鸟']), person('b', 'Sofia', [])]; matches = []; eligible = true; likesBack = false;
-  localStorage.clear(); request.mockReset();
+  me = baseMe; localStorage.clear(); request.mockReset();
   request.mockImplementation(async (path, method = 'GET', data) => {
     if (path === '/config') return {development: true, mail_mode: 'development', minimum_age: '18', verification_policy_configured: true, django_csrf: 'test'};
     if (path === '/me') return me;
@@ -71,12 +72,20 @@ it('announces a mutual match and moves the person to the matches list without sh
   expect(within(mutual).queryByRole('button', {name: /关注/})).not.toBeInTheDocument();
   expect(within(screen.getByRole('region', {name: '为你推荐'})).queryByText('Amir')).not.toBeInTheDocument();
 });
-it('stays on the current page with the server reason when the student is not verified yet', async () => {
+it('shows the server reason when the student looks approved here but is not verified yet', async () => {
   eligible = false; const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
   await screen.findByLabelText('昵称');
-  await user.click(screen.getByRole('button', {name: '发现同频'}));  // matching is Discover's first sub-tab
+  await user.click(screen.getByRole('button', {name: '发现同频'}));  // the page opens at once and loads in the background
   expect(await screen.findByRole('alert')).toHaveTextContent('请先完成在校核验');
-  expect(screen.getByLabelText('昵称')).toBeVisible();
+});
+it('keeps a pending student on the waiting page when they open another tab', async () => {
+  me = {...me, verification: {status: 'pending', expires: null}};
+  const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
+  await screen.findByRole('heading', {name: '已登录，正在等待审核'});
+  await user.click(screen.getByRole('button', {name: '发现同频'}));
+  expect(screen.getByRole('status')).toHaveTextContent('审核通过后才能使用这个功能');
+  expect(screen.getByRole('heading', {name: '已登录，正在等待审核'})).toBeVisible();
+  expect(request).not.toHaveBeenCalledWith('/matches/suggestions');
 });
 it('blocks from the match page, refreshes suggestions, and works in English', async () => {
   const user = await openMatch();

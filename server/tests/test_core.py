@@ -1,4 +1,5 @@
 import concurrent.futures
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -191,25 +192,150 @@ class CampusTest(unittest.TestCase):
         saved = self.save(a, profile={'nickname': '测试', 'age': 21}, private={'whatsapp': '+60123456789'})
         self.assertEqual(saved['private'], {'whatsapp': '+60123456789'})
         self.assertEqual(self.save(a, private={'whatsapp': '', 'instagram': '  '})['private'], {})
-        self.rejected(400, lambda: self.save(a, private={'whatsapp': '12345'}))  # a value that is given is still checked
+        # Values that are given are still checked: WeChat id and Douyin id.
+        for bad in ('bad wechat', 'x' * 31):
+            self.rejected(400, lambda: self.save(a, private={'whatsapp': bad}))
+            self.rejected(400, lambda: self.save(a, private={'instagram': bad}))
+        self.assertEqual(self.save(a, private={'whatsapp': '12345', 'instagram': '@dy.test-1_'})['private'], {'whatsapp': '12345', 'instagram': 'dy.test-1_'})
+        self.assertEqual(self.save(a, private={'whatsapp': 'w' * 30, 'instagram': 'd' * 30})['private']['whatsapp'], 'w' * 30)
+
+    def test_mbti_is_uppercased_and_validated(self):
+        a = self.account('alice')
+        self.assertEqual(self.save(a, profile={'mbti': 'intj'})['profile']['mbti'], 'INTJ')
+        self.rejected(400, lambda: self.save(a, profile={'mbti': 'XXXX'}))
+        self.assertEqual(self.save(a, profile={'mbti': ''})['profile']['mbti'], '')
+
+    def test_student_register_and_login_validation(self):
+        reg = lambda sid, pw='secret1', ip='r': self.app.dispatch('POST', '/auth/register', {'student_id': sid, 'password': pw}, ip=ip)
+        login = lambda sid, pw, ip='l': self.app.dispatch('POST', '/auth/login', {'student_id': sid, 'password': pw}, ip=ip)
+        first = reg('\uff21\uff22\uff23\uff11\uff12\uff13')  # full-width ABC123 -> NFKC
+        self.assertIn('_session', first)
+        self.rejected(409, lambda: reg('abc123'))
+        self.rejected(409, lambda: reg(' ABC123 '))
+        self.rejected(400, lambda: reg('bad id!'))
+        self.rejected(400, lambda: reg('newid1', '12345'))
+        self.rejected(400, lambda: reg('newid2', 'x' * 129))
+        self.assertIn('_session', reg('newid3', 'x' * 128))
+        self.assertIn('_session', login('abc123', 'secret1'))
+        self.assertIn('_session', login('\uff21\uff22\uff23\uff11\uff12\uff13', 'secret1'))
+        self.rejected(401, lambda: login('abc123', 'wrong-password'))
+        self.rejected(401, lambda: login('nobody1', 'secret1'))
+
+    def photo_ids(self):
+        return set(self.app.photos.ids())
+
+    def set_media_status(self, media, status):
+        with self.app.db.transaction() as db:
+            db.execute('UPDATE media SET status=? WHERE id=?', (status, media))
+
+    @contextmanager
+    def failing_transactions(self):
+        """Every transaction runs its body, then fails before commit."""
+        original = self.app.db.transaction
+
+        @contextmanager
+        def wrapped():
+            with original() as db:
+                yield db
+                raise RuntimeError('forced failure before commit')
+        with patch.object(self.app.db, 'transaction', wrapped):
+            yield
+
+    def upload(self, a, kind):
+        media = self.call(a, 'POST', '/media/upload-intents', {'kind': kind})['id']
+        self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': self.image()})
+        return media
 
     def test_photo_spoof_exif_idor_moderation_and_owner_only_deletion(self):
         a, b = self.account('alice'), self.account('bob')
         media = self.call(a, 'POST', '/media/upload-intents', {'kind': 'photo'})['id']
         self.rejected(400, lambda: self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': b'<svg></svg>'}))
         self.rejected(400, lambda: self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': b'x'*(MAX_BYTES+1)}))
+        self.assertEqual(self.photo_ids(), set())
         self.rejected(404, lambda: self.call(b, 'POST', '/media/'+media+'/complete', {'_raw': self.image()}))
-        self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': self.image()})
-        self.rejected(404, lambda: self.call(b, 'GET', '/media/'+media))
+        done = self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': self.image()})
+        self.assertEqual(done['status'], 'approved')  # takes effect immediately
+        self.rejected(409, lambda: self.call(a, 'POST', '/media/'+media+'/complete', {'_raw': self.image()}))
+        self.rejected(404, lambda: self.call(b, 'GET', '/media/'+media))  # b is not yet eligible
         image = Image.open(io.BytesIO(self.call(a, 'GET', '/media/'+media)['_image']))
         self.assertFalse(image.getexif())
-        self.app.moderate('approve-photo', media, 'test-reviewer')
         self.ready(a)
         self.ready(b)
         self.assertIn('_image', self.call(b, 'GET', '/media/'+media))
         self.rejected(404, lambda: self.call(b, 'DELETE', '/media/'+media))
         self.call(a, 'DELETE', '/media/'+media)
         self.rejected(404, lambda: self.call(a, 'GET', '/media/'+media))
+        self.assertEqual(self.photo_ids(), set())
+
+    def test_legacy_processing_moderation_path(self):
+        a = self.account('alice')
+        approved_media, rejected_media = self.upload(a, 'photo'), self.upload(a, 'photo')
+        self.rejected(409, lambda: self.app.moderate('approve-photo', approved_media, 'test-reviewer'))  # already approved
+        self.rejected(404, lambda: self.app.moderate('approve-photo', 'missing', 'test-reviewer'))
+        self.set_media_status(approved_media, 'processing')
+        self.set_media_status(rejected_media, 'processing')
+        self.app.moderate('approve-photo', approved_media, 'test-reviewer')
+        self.app.moderate('reject-photo', rejected_media, 'test-reviewer')
+        statuses = {m['id']: m['status'] for m in self.call(a, 'GET', '/me')['media']}
+        self.assertEqual(statuses, {approved_media: 'approved', rejected_media: 'rejected'})
+
+    def test_legacy_avatar_approval_deletes_previous_avatar_file_after_commit(self):
+        a = self.account('alice')
+        old = self.upload(a, 'avatar')
+        new = self.call(a, 'POST', '/media/upload-intents', {'kind': 'avatar'})['id']
+        self.app.photos.put(new, self.image())
+        self.set_media_status(new, 'processing')
+        self.assertEqual(self.photo_ids(), {old, new})
+        with self.failing_transactions():
+            with self.assertRaises(RuntimeError):
+                self.app.moderate('approve-photo', new, 'test-reviewer')
+        self.assertIn(old, self.photo_ids())  # rolled back: previous avatar file survives
+        self.app.moderate('approve-photo', new, 'test-reviewer')
+        self.assertEqual(self.photo_ids(), {new})
+
+    def test_rolled_back_avatar_replacement_keeps_old_file_and_leaves_no_orphan(self):
+        a = self.account('alice')
+        old = self.upload(a, 'avatar')
+        self.assertEqual(self.photo_ids(), {old})
+        new = self.call(a, 'POST', '/media/upload-intents', {'kind': 'avatar'})['id']
+        with self.failing_transactions():
+            with self.assertRaises(RuntimeError):
+                self.call(a, 'POST', '/media/'+new+'/complete', {'_raw': self.image()})
+        self.assertEqual(self.photo_ids(), {old})
+        self.assertIn('_image', self.call(a, 'GET', '/media/'+old))
+        statuses = {m['id']: m['status'] for m in self.call(a, 'GET', '/me')['media']}
+        self.assertEqual(statuses, {old: 'approved', new: 'pending'})
+        # A committed replacement writes the new file and removes the old one.
+        self.call(a, 'POST', '/media/'+new+'/complete', {'_raw': self.image()})
+        self.assertEqual(self.photo_ids(), {new})
+
+    def test_rolled_back_delete_and_cleanup_do_not_delete_live_files(self):
+        a = self.account('alice')
+        media = self.upload(a, 'photo')
+        with self.failing_transactions():
+            with self.assertRaises(RuntimeError):
+                self.call(a, 'DELETE', '/media/'+media)
+        self.assertEqual(self.photo_ids(), {media})
+        self.assertIn('_image', self.call(a, 'GET', '/media/'+media))
+        self.call(a, 'DELETE', '/me', {})
+        with self.failing_transactions():
+            with self.assertRaises(RuntimeError):
+                self.app.cleanup()
+        self.assertEqual(self.photo_ids(), {media})
+        self.app.cleanup()
+        self.assertEqual(self.photo_ids(), set())
+
+    def test_cleanup_sweeps_orphan_files_but_keeps_live_ones(self):
+        a = self.account('alice')
+        live = self.upload(a, 'photo')
+        orphan = '00000000-0000-4000-8000-000000000000'
+        self.app.photos.put(orphan, b'orphan')
+        with self.failing_transactions():
+            with self.assertRaises(RuntimeError):
+                self.app.cleanup()
+        self.assertEqual(self.photo_ids(), {live, orphan})
+        self.app.cleanup()
+        self.assertEqual(self.photo_ids(), {live})
 
     def test_concurrent_uploads_reserve_at_most_six_slots(self):
         a = self.account('alice')

@@ -88,15 +88,15 @@ it('shows contacts only as each person chooses, and lets me share or hide my own
   await user.click(await screen.findByText('联系方式'));
   expect(screen.getByText('amir_test')).toBeVisible();
   expect(screen.queryByText('+60123456789')).not.toBeInTheDocument();
-  const mine = screen.getByLabelText('向对方显示我的 WhatsApp');
+  const mine = screen.getByLabelText('向对方显示我的 微信号');
   expect(mine).not.toBeChecked();
   await user.click(mine);
   expect(request).toHaveBeenCalledWith('/chats/a/contact', 'POST', {channel: 'whatsapp', share: true});
-  expect(await screen.findByText('对方现在可以看到你的 WhatsApp。')).toBeVisible();
-  expect(screen.getByLabelText('向对方显示我的 WhatsApp')).toBeChecked();
-  await user.click(screen.getByLabelText('向对方显示我的 WhatsApp'));
+  expect(await screen.findByText('对方现在可以看到你的 微信号。')).toBeVisible();
+  expect(screen.getByLabelText('向对方显示我的 微信号')).toBeChecked();
+  await user.click(screen.getByLabelText('向对方显示我的 微信号'));
   expect(request).toHaveBeenCalledWith('/chats/a/contact', 'POST', {channel: 'whatsapp', share: false});
-  expect(await screen.findByText('已停止显示你的 WhatsApp。')).toBeVisible();
+  expect(await screen.findByText('已停止显示你的 微信号。')).toBeVisible();
 });
 it('returns to the list with an explanation when the match has ended', async () => {
   const user = await openChats();

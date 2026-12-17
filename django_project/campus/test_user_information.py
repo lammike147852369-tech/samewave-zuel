@@ -26,7 +26,7 @@ class UserInformationTest(TestCase):
         values = dict(email='student@example.test', nickname='测试同学', age=21,
                       country='测试地区', zodiac='双子座', major='计算机科学', year='大二',
                       bio='喜欢桌游与观鸟。', interests=['观鸟', 'Bird Watching', 'bird   watching', '黑胶唱片'],
-                      student_id=' STUDENT-001 ', whatsapp='+60 123-456-789', instagram='@test_student',
+                      student_id=' STUDENT-001 ', whatsapp=' wx_test.01+ok ', instagram='@test_student',
                       avatar_media_id=uuid.uuid4(), photo_media_ids=[str(uuid.uuid4())])
         values.update(kwargs)
         return UserInformation.objects.create(**values)
@@ -38,7 +38,7 @@ class UserInformationTest(TestCase):
         self.assertEqual(item.nickname, '测试同学')
         self.assertEqual(item.interests, ['观鸟', 'Bird Watching', '黑胶唱片'])
         self.assertEqual(item.student_id, 'STUDENT-001')
-        self.assertEqual(item.whatsapp, '+60123456789')
+        self.assertEqual(item.whatsapp, 'wx_test.01+ok')
         self.assertEqual(item.instagram, 'test_student')
         self.assertFalse(item.country_visible)
         self.assertFalse(item.zodiac_visible)
@@ -52,7 +52,7 @@ class UserInformationTest(TestCase):
         with connection.cursor() as cursor:
             cursor.execute('SELECT student_id, whatsapp, instagram, student_id_hash FROM "用户信息" WHERE email=%s', [item.email])
             row = cursor.fetchone()
-        for raw, plain in zip(row[:3], ('STUDENT-001', '+60123456789', 'test_student')):
+        for raw, plain in zip(row[:3], ('STUDENT-001', 'wx_test.01+ok', 'test_student')):
             self.assertTrue(raw.startswith('fernet:v1:'))
             self.assertNotIn(plain, raw)
         self.assertEqual(row[3], self.app.keyed('unm:student-001'))
@@ -82,7 +82,7 @@ class UserInformationTest(TestCase):
     def test_frontend_limits_and_invalid_types(self):
         for values in ({'age':0}, {'age':121}, {'age':True}, {'nickname':'x'*31},
                        {'interests':['x']*21}, {'interests':'桌游'}, {'interests':[1]},
-                       {'interests':['x'*31]}, {'whatsapp':'123456'}, {'instagram':'bad/name'},
+                       {'interests':['x'*31]}, {'whatsapp':'bad space'}, {'whatsapp':'微信号'}, {'whatsapp':'x'*31}, {'instagram':'bad/name'},
                        {'photo_media_ids':[str(uuid.uuid4())]*7}, {'photo_media_ids':['invalid']},
                        {'photo_media_ids':None}):
             with self.subTest(values=values), self.assertRaises(ValidationError):
@@ -90,6 +90,13 @@ class UserInformationTest(TestCase):
         photo = str(uuid.uuid4())
         with self.assertRaises(ValidationError):
             self.create(photo_media_ids=[photo, photo.upper()])
+
+    def test_mbti_is_normalized_and_validated(self):
+        item = self.create(mbti=' intp ')
+        item.refresh_from_db()
+        self.assertEqual(item.mbti, 'INTP')
+        with self.assertRaises(ValidationError):  # the model column holds at most four characters
+            self.create(email='mbti2@example.test', student_id='mbti-2', mbti='INTPX')
 
     def test_clearing_id_and_blocking_writes_that_skip_hash_validation(self):
         item = self.create()
@@ -141,4 +148,5 @@ class UserInformationMigrationTest(TransactionTestCase):
                 self.assertIn(name, columns)
             self.assertTrue(get_user_model().objects.filter(pk=user.pk).exists())
         finally:
-            MigrationExecutor(connection).migrate([('campus', '0003_user_information_version')])
+            executor = MigrationExecutor(connection)
+            executor.migrate(list(executor.loader.graph.leaf_nodes('campus')))

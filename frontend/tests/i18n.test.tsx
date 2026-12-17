@@ -8,12 +8,12 @@ import {en} from '../i18n/en';
 import {ApiError, CampusApi, Me} from '../lib/api';
 
 const me: Me = {user_information_exists: true, user: {id: 'test-user', email: 'student@example.test', campus: 'unm'}, profile: {nickname: '小林', age: 21, zodiac: '天秤座', zodiac_visible: true, interests: ['观鸟']}, private: {student_id: 'TEST1', whatsapp: '+60123456789', instagram: 'student_test'}, version: 1, visibility: 'draft', verification: {status: 'approved', expires: 4102444800}, media: [], csrf: 'session-test'};
-let loggedIn = false, domains: string[] = [];
+let loggedIn = false;
 const request = vi.spyOn(CampusApi.prototype, 'request');
 beforeEach(() => {
-  loggedIn = false; domains = []; localStorage.clear(); request.mockReset();
+  loggedIn = false; localStorage.clear(); request.mockReset();
   request.mockImplementation(async (path, method = 'GET') => {
-    if (path === '/config') return {development: true, mail_mode: 'development', minimum_age: null, verification_policy_configured: false, allowed_email_domains: domains, django_csrf: 'test'};
+    if (path === '/config') return {development: true, mail_mode: 'development', minimum_age: null, verification_policy_configured: false, django_csrf: 'test'};
     if (path === '/me' && method === 'GET') {if (!loggedIn) throw new ApiError('请先登录', 401); return me;}
     throw new Error('Unexpected API request: ' + path);
   });
@@ -29,15 +29,15 @@ it('keeps the Chinese and English dictionaries in the same shape with no empty t
 });
 it('switches the whole login screen to English and back, and remembers only the language', async () => {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  expect(await screen.findByText('从你的校园邮箱开始')).toBeVisible();
+  expect(await screen.findByText('用学生 ID 开始')).toBeVisible();
   await user.click(screen.getByRole('button', {name: 'Switch to English'}));
-  expect(screen.getByText('Start with your campus email')).toBeVisible();
-  expect(screen.getByRole('button', {name: 'Log in / Create account →'})).toBeDisabled();
-  expect(screen.queryByText('从你的校园邮箱开始')).not.toBeInTheDocument();
+  expect(screen.getByText('Start with your student ID')).toBeVisible();
+  expect(screen.getByRole('button', {name: 'Log in →'})).toBeVisible();
+  expect(screen.queryByText('用学生 ID 开始')).not.toBeInTheDocument();
   expect(document.documentElement.lang).toBe('en');
   expect(Object.keys(localStorage)).toEqual(['samewave-lang']); expect(localStorage.getItem('samewave-lang')).toBe('en');
   await user.click(screen.getByRole('button', {name: '切换到中文'}));
-  expect(screen.getByText('从你的校园邮箱开始')).toBeVisible();
+  expect(screen.getByText('用学生 ID 开始')).toBeVisible();
 });
 it('opens in the saved language and shows the profile editor in English without changing stored values', async () => {
   loggedIn = true; localStorage.setItem('samewave-lang', 'en');
@@ -52,19 +52,19 @@ it('opens in the saved language and shows the profile editor in English without 
 });
 it('asks visitors to log in before opening any tab', async () => {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByText('从你的校园邮箱开始');
+  await screen.findByText('用学生 ID 开始');
   await user.click(screen.getByRole('button', {name: '校园广场'}));
-  expect(screen.getByRole('status')).toHaveTextContent('请先登录');
-  expect(screen.getByText('从你的校园邮箱开始')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('请先使用学生 ID 登录。');
+  expect(screen.getByText('用学生 ID 开始')).toBeVisible();
 });
-it('tells visitors which school email is accepted only when the server has a domain rule', async () => {
-  const user = userEvent.setup(); const first = render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByText('从你的校园邮箱开始');
-  expect(screen.queryByText(/仅限学校邮箱/)).not.toBeInTheDocument();
-  first.unmount(); domains = ['nottingham.edu.my'];
-  render(<I18nProvider><CampusPage/></I18nProvider>);
-  expect(await screen.findByText('仅限学校邮箱：@nottingham.edu.my')).toBeVisible();
-  expect(screen.getByLabelText('邮箱')).toHaveAttribute('placeholder', 'you@nottingham.edu.my');
+it('validates the student ID in both languages without asking the server', async () => {
+  const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
+  await user.type(await screen.findByLabelText('学生 ID'), 'bad id!');
+  await user.type(screen.getByLabelText('密码'), 'test-pass-1');
+  await user.click(screen.getByRole('button', {name: '登录 →'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(zh.login.studentIdInvalid);
   await user.click(screen.getByRole('button', {name: 'Switch to English'}));
-  expect(screen.getByText('School email only: @nottingham.edu.my')).toBeVisible();
+  await user.click(screen.getByRole('button', {name: 'Log in →'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(en.login.studentIdInvalid);
+  expect(request).not.toHaveBeenCalledWith('/auth/login', expect.anything(), expect.anything());
 });
