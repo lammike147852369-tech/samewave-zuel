@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 async function openNearby() {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '发现同频'}));
   await user.click(await screen.findByRole('tab', {name: '附近'}));
   return user;

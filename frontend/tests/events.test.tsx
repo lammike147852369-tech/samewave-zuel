@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 async function openEvents() {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '一起出发'}));
   await screen.findByRole('heading', {name: '一起出发'});
   return user;

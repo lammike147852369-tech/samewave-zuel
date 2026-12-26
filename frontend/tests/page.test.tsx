@@ -28,47 +28,52 @@ it('requires student-ID and password login',async()=>{
   await user.type(screen.getByLabelText('学生 ID'),'TEST1');
   await user.type(screen.getByLabelText('密码'),'test-pass-1');
   await user.click(screen.getByRole('button',{name:'登录 →'}));
-  expect(await screen.findByDisplayValue('小林')).toBeVisible();
+  expect(await screen.findByRole('button',{name:/编辑资料/})).toBeVisible();
+  expect(screen.getByRole('heading',{name:/小林/,level:2})).toBeVisible();
   expect(request).toHaveBeenCalledWith('/auth/login','POST',{student_id:'TEST1',password:'test-pass-1'});
 });
 it('edits and saves real profile fields while preview excludes private values',async()=>{
   loggedIn=true;const user=userEvent.setup();render(<CampusPage/>);
+  const preview=(await screen.findByText('仅本人可见的资料预览')).closest('article');
+  expect(preview).not.toHaveTextContent('TEST1');expect(preview).not.toHaveTextContent('+60123456789');
+  await user.click(screen.getByRole('button',{name:/编辑资料/}));
   const name=await screen.findByLabelText('昵称');await user.clear(name);await user.type(name,'新昵称');
-  await user.click(screen.getByRole('button',{name:'保存资料 ✓'}));
+  await user.click(screen.getAllByRole('button',{name:'保存资料 ✓'})[0]);
   expect(await screen.findByText(/资料已保存到服务器/)).toBeVisible();
   expect(request).toHaveBeenCalledWith('/me/user-information','PATCH',expect.objectContaining({version:1,profile:expect.objectContaining({nickname:'新昵称',interests:['观鸟']}),private:original.private}));
-  const preview=screen.getByText('仅本人可见的资料预览').closest('article');
-  expect(preview).not.toHaveTextContent('TEST1');expect(preview).not.toHaveTextContent('+60123456789');
+  expect(await screen.findByRole('button',{name:/编辑资料/})).toBeVisible();
+  expect(screen.getByRole('heading',{name:/新昵称/,level:2})).toBeVisible();
 });
 it('keeps edits when the server reports a conflict and shows policy failures',async()=>{
   loggedIn=true;conflict=true;const user=userEvent.setup();render(<CampusPage/>);
+  await user.click(await screen.findByRole('button',{name:/编辑资料/}));
   const name=await screen.findByLabelText('昵称');await user.clear(name);await user.type(name,'未保存的新昵称');
-  await user.click(screen.getByRole('button',{name:'保存资料 ✓'}));
+  await user.click(screen.getAllByRole('button',{name:'保存资料 ✓'})[0]);
   expect(await screen.findByRole('alert')).toHaveTextContent('资料已在其他页面修改');
   expect(name).toHaveValue('未保存的新昵称');
   await user.click(screen.getByRole('button',{name:'保存并发布资料'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('资料已在其他页面修改');
 });
-it('uploads a photo without discarding unsaved profile text, then clears it on logout',async()=>{
+it('uploads a photo from the homepage, then clears it on logout',async()=>{
   loggedIn=true;const user=userEvent.setup();render(<CampusPage/>);
-  const name=await screen.findByLabelText('昵称');await user.clear(name);await user.type(name,'照片上传前的修改');
+  await screen.findByRole('button',{name:/编辑资料/});
   const file=new File(['test-photo'],'photo.png',{type:'image/png'});
   fireEvent.change(screen.getByLabelText('上传生活照片'),{target:{files:[file]}});
   await waitFor(()=>expect(screen.getByText(/照片已上传并生效/)).toBeVisible());
-  expect(name).toHaveValue('照片上传前的修改');expect(screen.getByAltText('我的生活照片')).toBeVisible();
+  expect(screen.getByAltText('我的生活照片')).toBeVisible();
   await user.click(screen.getByRole('button',{name:'退出登录'}));
   expect(await screen.findByText('用学生 ID 开始')).toBeVisible();
-  expect(screen.queryByDisplayValue('照片上传前的修改')).not.toBeInTheDocument();
+  expect(screen.queryByAltText('我的生活照片')).not.toBeInTheDocument();
 });
 it('shows server policy errors when publishing is not allowed yet',async()=>{
   loggedIn=true;const user=userEvent.setup();render(<CampusPage/>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button',{name:/编辑资料/});
   await user.click(screen.getByRole('button',{name:'发布资料'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('发布暂未启用');
 });
 it('allows canceling account deletion with Escape without sending a deletion request',async()=>{
   loggedIn=true;const user=userEvent.setup();render(<CampusPage/>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button',{name:/编辑资料/});
   const open=screen.getByRole('button',{name:'申请注销账号'});await user.click(open);
   expect(screen.getByRole('dialog',{name:'确认注销'})).toHaveFocus();
   await user.keyboard('{Escape}');
@@ -77,8 +82,10 @@ it('allows canceling account deletion with Escape without sending a deletion req
 });
 it('creates the native user-information record on the first profile save',async()=>{
   loggedIn=true;stored={...structuredClone(original),user_information_exists:false};
-  const user=userEvent.setup();render(<CampusPage/>);await screen.findByLabelText('昵称');
-  await user.click(screen.getByRole('button',{name:'保存资料 ✓'}));
+  const user=userEvent.setup();render(<CampusPage/>);
+  await user.click(await screen.findByRole('button',{name:'改用传统表单填写'}));
+  await screen.findByLabelText('昵称');
+  await user.click(screen.getAllByRole('button',{name:'保存资料 ✓'})[0]);
   expect(await screen.findByText(/资料已保存到服务器/)).toBeVisible();
   expect(request).toHaveBeenCalledWith('/me/user-information','POST',expect.objectContaining({version:1,private:original.private}));
 });

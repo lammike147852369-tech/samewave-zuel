@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 async function openSquare(user = userEvent.setup()) {
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '校园广场'}));
   await screen.findByRole('heading', {name: '校园广场'});
   return user;

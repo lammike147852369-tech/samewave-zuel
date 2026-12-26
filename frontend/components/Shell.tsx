@@ -8,10 +8,10 @@ const ORDER: Page[] = ['square', 'discover', 'events', 'chat', 'profile'];
 type Props = {
   page: Page; me: Me | null; config: Config | null; busy: boolean;
   message: string; error: boolean;
-  onNavigate: (page: Page) => void; onLogout: () => void; children: React.ReactNode;
+  onNavigate: (page: Page) => void; onLogout: () => void; onCompose?: () => void; children: React.ReactNode;
 };
 /** Page frame: side bar on desktop, bottom tab bar on phones, top bar with the language switch. */
-export function Shell({page, me, config, busy, message, error, onNavigate, onLogout, children}: Props) {
+export function Shell({page, me, config, busy, message, error, onNavigate, onLogout, onCompose, children}: Props) {
   const {t, lang, setLang} = useI18n();
   return <>
     <a className="skip" href="#main">{t.skip}</a>
@@ -22,11 +22,15 @@ export function Shell({page, me, config, busy, message, error, onNavigate, onLog
         <div className="campus-pill"><span className="dot"/>{t.campusPill}</div>
         <nav aria-label={t.navAria}>{ORDER.map(key => {
           const title = key === 'profile' && !me ? t.nav.login : t.nav[key];
-          return <button key={key} aria-label={title} className={'nav-item ' + (page === key ? 'active' : '')} onClick={() => onNavigate(key)}>
+          return <button key={key} aria-label={title} aria-current={page === key ? 'page' : undefined} className={`nav-item nav-item-${key}` + (page === key ? ' active' : '')} onClick={() => onNavigate(key)}>
             <Icon name={key === 'profile' && !me ? 'register' : key}/>
             <span className="label">{title}</span>
           </button>;
         })}</nav>
+        <button type="button" className="nav-fab" aria-label={t.composeFab} onClick={() => onCompose ? onCompose() : onNavigate('square')}>
+          <span className="nav-fab-circle" aria-hidden="true">＋</span>
+          <span className="label">{t.composeFab}</span>
+        </button>
         <div className="sidebar-bottom">
           <div className="mini-note"><strong>{t.sidebarStrong}</strong>{t.sidebarNote}</div>
           <p className="demo-label">{config?.development ? t.devLabel : t.prodLabel}</p>
@@ -34,6 +38,10 @@ export function Shell({page, me, config, busy, message, error, onNavigate, onLog
       </aside>
       <div className="content">
         <header className="topbar">
+          <div className="topbar-brand">
+            <a className="brand topbar-logo" href="/" aria-label={t.brandAria}><Logo/><span>同频</span></a>
+            <span className="topbar-campus-pill"><span className="dot"/>{t.campusSubPill}</span>
+          </div>
           <div className="crumb">CAMPUS <b>{t.crumb}</b></div>
           <div className="top-actions">
             {(!config || config.development) && <span className="connection-state">{config ? t.connected : t.connecting}</span>}

@@ -27,12 +27,13 @@ export default function CampusPage() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]), [matches, setMatches] = useState<Suggestion[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]), [chatPeer, setChatPeer] = useState<string | null>(null);
   const [eventToOpen, setEventToOpen] = useState<number | null>(null), [discoverTab, setDiscoverTab] = useState<DiscoverTab>('match');
+  const [composeFocusTick, setComposeFocusTick] = useState(0), [eventsAutoCreate, setEventsAutoCreate] = useState(false);
   const [modal, setModal] = useState<Modal>(null), [receipt, setReceipt] = useState('');
   const draft = useProfileDraft();
   const busyRef = useRef(false);
 
   const notify = (text: string, isError = false) => {setMessage(text); setError(isError);};
-  const clearAccount = () => {setMe(null); draft.reset(); setPeople([]); setCursor(null); setSuggestions([]); setMatches([]); setConversations([]); setChatPeer(null); setModal(null); api.clearSession();};
+  const clearAccount = () => {setMe(null); draft.reset(); setPeople([]); setCursor(null); setSuggestions([]); setMatches([]); setConversations([]); setChatPeer(null); setComposeFocusTick(0); setEventsAutoCreate(false); setModal(null); api.clearSession();};
   const adopt = (value: Me) => {api.setSession(value.csrf); setMe(value); draft.load(value);};
   async function run(task: () => Promise<void>) {
     if (busyRef.current) return;
@@ -97,19 +98,28 @@ export default function CampusPage() {
   else if (receipt) view = <ReceiptView ctx={ctx} receipt={receipt} onBack={() => setReceipt('')}/>;
   else if (!me) view = <LoginView ctx={ctx} onLoggedIn={() => setPage('profile')}/>;
   else if (!isApproved(me)) view = <WaitingView ctx={ctx} onApproved={() => setPage('profile')} onDelete={() => setModal({kind: 'delete'})}/>;
-  else if (page === 'profile') view = <ProfileEditor ctx={ctx} draft={draft} onDelete={() => setModal({kind: 'delete'})}/>;
+  else if (page === 'profile') view = <ProfileEditor ctx={ctx} draft={draft} onDelete={() => setModal({kind: 'delete'})} onEnterSquare={() => {if (isApproved(me)) setPage('square');}}/>;
   else if (page === 'discover') view = <DiscoverView ctx={ctx} people={people} hasMore={!!cursor} busy={busy} tab={discoverTab} onTab={setDiscoverTab}
     onRefresh={() => void run(() => discover())} onMore={() => void run(() => discover(true))}
     suggestions={suggestions} matches={matches} onMatchRefresh={() => void run(() => loadMatch())}
     onLike={(p, wanted) => void run(() => like(p, wanted))} onMessage={p => void run(() => openChat(p.id))}
     onOpen={p => openProfile(p.id)}/>;
-  else if (page === 'square') view = <SquareView ctx={ctx} onProfile={id => openProfile(id)}/>;
+  else if (page === 'square') view = <SquareView ctx={ctx} onProfile={id => openProfile(id)} focusCompose={composeFocusTick}
+    onOpenEvents={create => {setEventsAutoCreate(Boolean(create)); setPage('events');}}/>;
   else if (page === 'chat') view = <ChatView ctx={ctx} conversations={conversations} openPeer={chatPeer} onOpenPeer={setChatPeer} onReload={loadChats} onOpenEvent={id => {setEventToOpen(id); setPage('events');}}
     onProfile={id => openProfile(id)}/>;
-  else view = <EventsView ctx={ctx} openId={eventToOpen} onOpened={() => setEventToOpen(null)} onProfile={id => openProfile(id)}/>;
+  else view = <EventsView ctx={ctx} openId={eventToOpen} onOpened={() => setEventToOpen(null)} onProfile={id => openProfile(id)}
+    initialCreating={eventsAutoCreate} onInitialCreatingHandled={() => setEventsAutoCreate(false)}/>;
 
   return <>
     <Shell page={page} me={me} config={config} busy={busy} message={message} error={error} onNavigate={navigate}
+      onCompose={() => {
+        if (!me) {setPage('profile'); notify(t.loginFirst); return;}
+        if (!isApproved(me)) {setPage('profile'); notify(t.waiting.first); return;}
+        setMessage('');
+        setPage('square');
+        setComposeFocusTick(n => n + 1);
+      }}
       onLogout={() => void run(async () => {await api.request('/auth/logout', 'POST', {}); clearAccount(); setPage('profile'); notify(t.loggedOut);})}>
       {view}
     </Shell>

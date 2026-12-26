@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 async function openChats(user = userEvent.setup()) {
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '聊天'}));
   await screen.findByRole('heading', {name: '聊天'});
   return user;
@@ -109,7 +109,7 @@ it('returns to the list with an explanation when the match has ended', async () 
 });
 it('opens the chat straight from a mutual match, in English too', async () => {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: 'Switch to English'}));
   await user.click(screen.getByRole('button', {name: 'Discover'}));
   await user.click(await screen.findByRole('button', {name: 'Message'}));

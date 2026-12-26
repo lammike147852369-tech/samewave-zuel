@@ -40,14 +40,16 @@ it('switches the whole login screen to English and back, and remembers only the 
   expect(screen.getByText('用学生 ID 开始')).toBeVisible();
 });
 it('opens in the saved language and shows the profile editor in English without changing stored values', async () => {
+  const user = userEvent.setup();
   loggedIn = true; localStorage.setItem('samewave-lang', 'en');
   render(<I18nProvider><CampusPage/></I18nProvider>);
+  const preview = (await screen.findByText('Preview · only visible to you')).closest('article');
+  expect(preview).toHaveTextContent('Libra'); expect(preview).not.toHaveTextContent('TEST1');
+  await user.click(await screen.findByRole('button', {name: /Edit profile/}));
   expect(await screen.findByLabelText('Nickname')).toHaveValue('小林');
-  expect(screen.getByRole('button', {name: 'Save profile ✓'})).toBeVisible();
+  expect(screen.getAllByRole('button', {name: 'Save profile ✓'})[0]).toBeVisible();
   const sign = screen.getByLabelText('Star sign (optional)') as HTMLSelectElement;
   expect(sign.value).toBe('天秤座'); expect(sign.selectedOptions[0]).toHaveTextContent('Libra');
-  const preview = screen.getByText('Preview · only visible to you').closest('article');
-  expect(preview).toHaveTextContent('Libra'); expect(preview).not.toHaveTextContent('TEST1');
   expect(signLabel('自定义', en)).toBe('自定义');
 });
 it('asks visitors to log in before opening any tab', async () => {

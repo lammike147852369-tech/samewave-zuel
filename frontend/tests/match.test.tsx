@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 async function openMatch() {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '发现同频'}));  // matching is Discover's first sub-tab
   await screen.findByText('为你推荐');
   return user;
@@ -74,7 +74,7 @@ it('announces a mutual match and moves the person to the matches list without sh
 });
 it('shows the server reason when the student looks approved here but is not verified yet', async () => {
   eligible = false; const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   await user.click(screen.getByRole('button', {name: '发现同频'}));  // the page opens at once and loads in the background
   expect(await screen.findByRole('alert')).toHaveTextContent('请先完成在校核验');
 });
