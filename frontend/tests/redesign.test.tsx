@@ -85,43 +85,112 @@ beforeEach(() => {
   });
 });
 
-it('walks through the 6-step onboarding wizard, saves tags + MBTI via PATCH, and enters Campus Square', async () => {
+it('guides a brand-new user through the inline 7-step onboarding wizard, posts profile data, and enters Campus Square', async () => {
+  me = {
+    ...baseMe,
+    user_information_exists: false,
+    profile: {},
+    private: {},
+    version: 0,
+  };
   const user = userEvent.setup();
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
 
-  await user.click(screen.getByRole('button', {name: /首次标签引导/}));
+  // Mode 1: inline full-page wizard (no modal dialog)
+  expect(await screen.findByText(/01\s*\/\s*07/)).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '7');
+
+  // Step 01 validation rejects blank nickname / invalid age
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('请先填写昵称和有效整数年龄');
+  expect(screen.getByText(/01\s*\/\s*07/)).toBeVisible();
+
+  await user.type(screen.getByLabelText('昵称'), '林同学');
+  await user.click(screen.getByRole('button', {name: '21'}));
+  await user.click(screen.getByRole('button', {name: '金融学院'}));
+  await user.click(screen.getByRole('button', {name: '大二'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 02: First impressions
+  expect(await screen.findByText(/02\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: '慢热观察员'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 03: Daily hobbies
+  expect(screen.getByText(/03\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: '胶片摄影'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 04: Little traits
+  expect(screen.getByText(/04\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: '愿意倾听'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 05: Personal boundaries
+  expect(screen.getByText(/05\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: '守时重要'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 06: Campus connections
+  expect(screen.getByText(/06\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: '约饭搭子'}));
+  await user.click(screen.getByRole('button', {name: /下一步/}));
+
+  // Step 07: MBTI 4x4 picker + bio
+  expect(screen.getByText(/07\s*\/\s*07/)).toBeVisible();
+  await user.click(screen.getByRole('button', {name: /INTJ/}));
+  expect(screen.getByText(/建筑师/)).toBeVisible();
+  await user.type(screen.getByLabelText('一句话介绍自己（选填）'), '喜欢南湖散步');
+  await user.click(screen.getByRole('button', {name: /保存并进入校园广场/}));
+
+  expect(request).toHaveBeenCalledWith(
+    '/me/user-information',
+    'POST',
+    expect.objectContaining({
+      version: 0,
+      profile: expect.objectContaining({
+        nickname: '林同学',
+        age: 21,
+        major: '金融学院',
+        year: '大二',
+        bio: '喜欢南湖散步',
+        mbti: 'INTJ',
+        interests: expect.arrayContaining(['慢热观察员', '胶片摄影', '愿意倾听', '守时重要', '约饭搭子']),
+      }),
+    }),
+  );
+  expect(await screen.findByRole('heading', {name: '校园广场'})).toBeVisible();
+});
+
+it('opens the modal 7-step wizard from the Profile Homepage, supports Escape close, and saves via PATCH', async () => {
+  const user = userEvent.setup();
+  render(<I18nProvider><CampusPage/></I18nProvider>);
+  await screen.findByRole('button', {name: /编辑资料/});
+
+  // Launch modal wizard from '+ 添加', then close with Escape
+  await user.click(screen.getByRole('button', {name: '+ 添加'}));
+  const firstDialog = await screen.findByRole('dialog', {name: /首次标签引导/});
+  expect(within(firstDialog).getByText(/02\s*\/\s*07/)).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', {name: /首次标签引导/})).not.toBeInTheDocument();
+
+  // Reopen from '引导式填写', walk to Step 07, and save via PATCH
+  await user.click(screen.getByRole('button', {name: /引导式填写/}));
   const wizard = await screen.findByRole('dialog', {name: /首次标签引导/});
-
-  // Step 01: First impressions
-  expect(within(wizard).getByText(/01\s*\/\s*06/)).toBeVisible();
+  expect(within(wizard).getByText(/02\s*\/\s*07/)).toBeVisible();
   await user.click(within(wizard).getByRole('button', {name: '慢热观察员'}));
   await user.click(within(wizard).getByRole('button', {name: /下一步/}));
 
-  // Step 02: Daily hobbies
-  expect(within(wizard).getByText(/02\s*\/\s*06/)).toBeVisible();
+  expect(within(wizard).getByText(/03\s*\/\s*07/)).toBeVisible();
   await user.click(within(wizard).getByRole('button', {name: '胶片摄影'}));
-  await user.click(within(wizard).getByRole('button', {name: /下一步/}));
+  await user.click(within(wizard).getByRole('button', {name: /跳过本步/})); // -> 04
+  await user.click(within(wizard).getByRole('button', {name: /跳过本步/})); // -> 05
+  await user.click(within(wizard).getByRole('button', {name: /跳过本步/})); // -> 06
+  await user.click(within(wizard).getByRole('button', {name: /跳过本步/})); // -> 07
 
-  // Step 03: Little traits
-  expect(within(wizard).getByText(/03\s*\/\s*06/)).toBeVisible();
-  await user.click(within(wizard).getByRole('button', {name: '愿意倾听'}));
-  await user.click(within(wizard).getByRole('button', {name: /下一步/}));
-
-  // Step 04: Personal boundaries
-  expect(within(wizard).getByText(/04\s*\/\s*06/)).toBeVisible();
-  await user.click(within(wizard).getByRole('button', {name: '守时重要'}));
-  await user.click(within(wizard).getByRole('button', {name: /下一步/}));
-
-  // Step 05: Campus connections
-  expect(within(wizard).getByText(/05\s*\/\s*06/)).toBeVisible();
-  await user.click(within(wizard).getByRole('button', {name: '约饭搭子'}));
-  await user.click(within(wizard).getByRole('button', {name: /下一步/}));
-
-  // Step 06: MBTI 4x4 picker
-  expect(within(wizard).getByText(/06\s*\/\s*06/)).toBeVisible();
+  expect(within(wizard).getByText(/07\s*\/\s*07/)).toBeVisible();
   await user.click(within(wizard).getByRole('button', {name: /INTJ/}));
-  expect(within(wizard).getByText(/建筑师/)).toBeVisible();
   await user.click(within(wizard).getByRole('button', {name: /保存并进入校园广场/}));
 
   expect(request).toHaveBeenCalledWith(
@@ -130,7 +199,7 @@ it('walks through the 6-step onboarding wizard, saves tags + MBTI via PATCH, and
     expect.objectContaining({
       profile: expect.objectContaining({
         mbti: 'INTJ',
-        interests: expect.arrayContaining(['慢热观察员', '胶片摄影', '愿意倾听', '守时重要', '约饭搭子']),
+        interests: expect.arrayContaining(['咖啡', '慢热观察员', '胶片摄影']),
       }),
     }),
   );
@@ -140,7 +209,7 @@ it('walks through the 6-step onboarding wizard, saves tags + MBTI via PATCH, and
 it('wires Square dual hero cards and the mobile compose FAB to compose and Events host form', async () => {
   const user = userEvent.setup();
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
 
   // Mobile FAB jumps to Square and focuses composer textarea
   await user.click(screen.getByRole('button', {name: '发布瞬间'}));
@@ -166,7 +235,7 @@ it('wires Square dual hero cards and the mobile compose FAB to compose and Event
 it('shows a truthful rule-based Discover planet hero card and interactive spotlight modal without fake stats', async () => {
   const user = userEvent.setup();
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
 
   await user.click(screen.getByRole('button', {name: '发现同频'}));
   await screen.findByText('为你推荐');
@@ -198,7 +267,7 @@ it('disables spotlight matching when suggestions are empty and supports mutual m
   suggestions = [];
   const user = userEvent.setup();
   render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
 
   await user.click(screen.getByRole('button', {name: '发现同频'}));
   await screen.findByText('暂时没有新的推荐。');

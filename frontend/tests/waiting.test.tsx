@@ -56,10 +56,13 @@ it('opens the profile once approved, with only nickname and age required', async
   expect(await screen.findByRole('status')).toHaveTextContent('还在审核中');
   me = fresh('approved', FUTURE);
   await user.click(screen.getByRole('button', {name: '检查审核状态'}));
+  expect(await screen.findByText(/01\s*\/\s*07/)).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(await screen.findByLabelText('昵称')).toBeRequired();
   expect(screen.getByLabelText('年龄')).toBeRequired();
-  for (const name of ['学生 ID · 选填', '微信号 · 选填', '抖音号 · 选填']) expect(screen.getByLabelText(name)).not.toBeRequired();
   expect(screen.queryByRole('button', {name: '提交在校核验'})).toBeNull();  // verification already happened
+  await user.click(screen.getByRole('button', {name: '改用传统表单填写'}));
+  for (const name of ['学生 ID · 选填', '微信号 · 选填', '抖音号 · 选填', 'MBTI（选填）']) expect(await screen.findByLabelText(name)).not.toBeRequired();
 });
 
 it('lets a rejected or expired student ask again', async () => {

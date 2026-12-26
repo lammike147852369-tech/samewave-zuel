@@ -1,12 +1,15 @@
 'use client';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';
+import {Bubble} from '../../components/Bubble';
 
 const MAX_TAGS = 20;
 const MAX_TAG_LENGTH = 30;
+const QUICK_AGES = [18, 19, 20, 21, 22, 23, 24];
 
 type TagItem = {value: string; en: string};
 type TagGroup = {id: string; zh: string; en: string; items: TagItem[]};
+type CardStep = {kind: 'card'; labelZh: string; labelEn: string};
 type TagStep = {
   kind: 'tags';
   labelZh: string;
@@ -28,9 +31,14 @@ type MbtiStep = {
   subZh: string;
   subEn: string;
 };
-type WizardStep = TagStep | MbtiStep;
+type WizardStep = CardStep | TagStep | MbtiStep;
 
 const STEPS: WizardStep[] = [
+  {
+    kind: 'card',
+    labelZh: '基础名片',
+    labelEn: 'Campus card',
+  },
   {
     kind: 'tags',
     labelZh: '出场人设',
@@ -328,38 +336,116 @@ const TAG_LABEL_EN = new Map<string, string>(
 const normalizeTagList = (tags: string[]) =>
   Array.from(new Set(tags.map(tag => tag.trim()).filter(Boolean))).slice(0, MAX_TAGS);
 
-type Props = {
-  initialTags: string[];
-  initialMbti?: string;
-  canSaveAndEnter: boolean;
-  busy?: boolean;
-  onClose: () => void;
-  onComplete: (tags: string[], mbti: string) => void;
+function parseValidAge(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n >= 1 && n <= 120 ? n : null;
+}
+
+export type OnboardingResult = {
+  nickname: string;
+  age: string;
+  major: string;
+  year: string;
+  bio: string;
+  studentId: string;
+  wechat: string;
+  douyin: string;
+  interests: string[];
+  mbti: string;
 };
 
-/** 6-step first-time tag & MBTI onboarding guide. Capped at 20 tags to match the backend contract. */
+type Props = {
+  mode?: 'modal' | 'page';
+  initialStep?: number;
+  initialNickname?: string;
+  initialAge?: string;
+  initialMajor?: string;
+  initialYear?: string;
+  initialBio?: string;
+  initialStudentId?: string;
+  initialWechat?: string;
+  initialDouyin?: string;
+  initialTags: string[];
+  initialMbti?: string;
+  avatarId?: string;
+  avatarUrl?: string;
+  userId?: string;
+  onUploadAvatar?: (file: File) => Promise<void> | void;
+  avatarBusy?: boolean;
+  canSaveAndEnter?: boolean;
+  busy?: boolean;
+  error?: string;
+  onClose?: () => void;
+  onSwitchToForm?: () => void;
+  onComplete: (result: OnboardingResult) => Promise<void> | void;
+};
+
+/** 7-step guided onboarding flow (01 / 07 -> 07 / 07). Supports inline `page` mode and accessible `modal` mode. */
 export function OnboardingWizard({
+  mode = 'modal',
+  initialStep = 0,
+  initialNickname = '',
+  initialAge = '',
+  initialMajor = '',
+  initialYear = '',
+  initialBio = '',
+  initialStudentId = '',
+  initialWechat = '',
+  initialDouyin = '',
   initialTags,
   initialMbti = '',
-  canSaveAndEnter,
+  avatarId,
+  avatarUrl,
+  userId,
+  onUploadAvatar,
+  avatarBusy = false,
+  canSaveAndEnter = true,
   busy = false,
+  error = '',
   onClose,
+  onSwitchToForm,
   onComplete,
 }: Props) {
   const {t, lang} = useI18n();
   const isEn = lang === 'en';
-  const [step, setStep] = useState(0);
+  const isModal = mode === 'modal';
+  const uid = useId();
+  const nicknameId = `${uid}-nickname`;
+  const ageId = `${uid}-age`;
+  const majorId = `${uid}-major`;
+  const yearId = `${uid}-year`;
+  const bioId = `${uid}-bio`;
+  const studentIdInputId = `${uid}-student-id`;
+  const wechatId = `${uid}-wechat`;
+  const douyinId = `${uid}-douyin`;
+
+  const [step, setStep] = useState(() => Math.min(Math.max(initialStep, 0), STEPS.length - 1));
+  const [nickname, setNickname] = useState(initialNickname);
+  const [age, setAge] = useState(initialAge);
+  const [major, setMajor] = useState(initialMajor);
+  const [year, setYear] = useState(initialYear);
+  const [bio, setBio] = useState(initialBio);
+  const [studentId, setStudentId] = useState(initialStudentId);
+  const [wechat, setWechat] = useState(initialWechat);
+  const [douyin, setDouyin] = useState(initialDouyin);
   const [selected, setSelected] = useState<string[]>(() => normalizeTagList(initialTags));
   const [mbti, setMbti] = useState(() => initialMbti.trim().toUpperCase());
   const [customInput, setCustomInput] = useState('');
   const [limitNotice, setLimitNotice] = useState(false);
+  const [localError, setLocalError] = useState('');
+
   const dialogRef = useRef<HTMLElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const nicknameRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    if (!isModal) return;
     const previous = document.activeElement as HTMLElement | null;
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -367,7 +453,7 @@ export function OnboardingWizard({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busyRef.current) {
         event.preventDefault();
-        onCloseRef.current();
+        onCloseRef.current?.();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -396,11 +482,29 @@ export function OnboardingWizard({
       document.body.style.overflow = oldOverflow;
       previous?.focus();
     };
-  }, []);
+  }, [isModal]);
 
   const current = STEPS[step];
   const atLimit = selected.length >= MAX_TAGS;
   const stepCode = `${String(step + 1).padStart(2, '0')} / ${String(STEPS.length).padStart(2, '0')}`;
+  const validAge = parseValidAge(age);
+  const displayError = localError || error;
+
+  function validateBasics(): boolean {
+    if (!nickname.trim() || validAge === null) {
+      setLocalError(t.wizard.needBasic);
+      return false;
+    }
+    setLocalError('');
+    return true;
+  }
+
+  function stepAge(delta: number) {
+    const base = validAge ?? 20;
+    const next = Math.min(120, Math.max(1, base + delta));
+    setAge(String(next));
+    if (localError) setLocalError('');
+  }
 
   function toggleTag(value: string) {
     setSelected(prev => {
@@ -434,75 +538,295 @@ export function OnboardingWizard({
     setLimitNotice(false);
   }
 
+  async function submitFinish() {
+    if (!validateBasics()) {
+      setStep(0);
+      nicknameRef.current?.focus();
+      return;
+    }
+    await onComplete({
+      nickname: nickname.trim(),
+      age: String(validAge),
+      major: major.trim(),
+      year: year.trim(),
+      bio: bio.trim(),
+      studentId: studentId.trim(),
+      wechat: wechat.trim(),
+      douyin: douyin.trim(),
+      interests: selected,
+      mbti,
+    });
+  }
+
   function handleSkip() {
-    if (step < STEPS.length - 1) setStep(s => s + 1);
-    else onComplete(selected, mbti);
+    if (step === 0) {
+      if (!validateBasics()) return;
+      setStep(1);
+      return;
+    }
+    if (step < STEPS.length - 1) {
+      setLocalError('');
+      setStep(s => s + 1);
+      return;
+    }
+    void submitFinish();
   }
 
   function handleNext() {
-    if (step < STEPS.length - 1) setStep(s => s + 1);
-    else onComplete(selected, mbti);
+    if (step === 0) {
+      if (!validateBasics()) return;
+      setStep(1);
+      return;
+    }
+    if (step < STEPS.length - 1) {
+      setLocalError('');
+      setStep(s => s + 1);
+      return;
+    }
+    void submitFinish();
   }
 
   const labelOf = (value: string) => (isEn ? TAG_LABEL_EN.get(value) || value : value);
 
-  return (
-    <div
-      className="wizard-overlay"
-      onClick={e => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
+  const shellContent = (
+    <section
+      ref={isModal ? dialogRef : undefined}
+      tabIndex={isModal ? -1 : undefined}
+      className={isModal ? 'wizard-shell' : 'wizard-shell wizard-inline'}
+      role={isModal ? 'dialog' : undefined}
+      aria-modal={isModal ? true : undefined}
+      aria-label={t.wizard.badge}
     >
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className="wizard-shell"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.wizard.badge}
-      >
-        <div className="wizard-topbar">
-          <div className="wizard-step-meta">
-            <span className="pill">{t.wizard.badge}</span>
-            <span className="wizard-step-count">
-              {stepCode} · {isEn ? current.labelEn : current.labelZh}
-            </span>
-          </div>
-          <div className="wizard-top-actions">
+      <div className="wizard-topbar">
+        <div className="wizard-step-meta">
+          <span className="pill">{t.wizard.badge}</span>
+          <span className="wizard-step-count">
+            {stepCode} · {isEn ? current.labelEn : current.labelZh}
+          </span>
+        </div>
+        <div className="wizard-top-actions">
+          {step > 0 && (
             <button type="button" className="outline" disabled={busy} onClick={handleSkip}>
               {t.wizard.skip}
             </button>
+          )}
+          {isModal && onClose && (
             <button type="button" className="outline" disabled={busy} onClick={onClose}>
               {t.wizard.close}
             </button>
+          )}
+        </div>
+      </div>
+
+      <div
+        className="wizard-progress"
+        role="progressbar"
+        aria-label={t.wizard.badge}
+        aria-valuemin={1}
+        aria-valuemax={STEPS.length}
+        aria-valuenow={step + 1}
+      >
+        {STEPS.map((item, index) => (
+          <span
+            key={item.labelEn}
+            className={'wizard-progress-seg' + (index < step ? ' done' : index === step ? ' active' : '')}
+          />
+        ))}
+      </div>
+
+      {current.kind === 'card' ? (
+        <>
+          <div className="wizard-header">
+            <p className="eyebrow">{t.wizard.cardEyebrow}</p>
+            <h2>{t.wizard.cardTitle}</h2>
+            <p className="subtitle">{t.wizard.cardSubtitle}</p>
           </div>
-        </div>
 
-        <div
-          className="wizard-progress"
-          role="progressbar"
-          aria-label={t.wizard.badge}
-          aria-valuemin={1}
-          aria-valuemax={STEPS.length}
-          aria-valuenow={step + 1}
-        >
-          {STEPS.map((item, index) => (
-            <span
-              key={item.eyebrow}
-              className={'wizard-progress-seg' + (index < step ? ' done' : index === step ? ' active' : '')}
-            />
-          ))}
-        </div>
+          <div className="wizard-body">
+            {onUploadAvatar && (
+              <div className="wizard-avatar-picker">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void onUploadAvatar(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="wizard-avatar-btn"
+                  disabled={busy || avatarBusy}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={t.editor.avatarAlt}/>
+                  ) : (
+                    <Bubble id={userId} name={nickname} photo={avatarId} size="big" alt={t.editor.avatarAlt}/>
+                  )}
+                </button>
+                <span className="small">{t.wizard.avatarOptional}</span>
+              </div>
+            )}
 
-        <div className="wizard-header">
-          <p className="eyebrow">
-            {current.eyebrow} · {isEn ? current.labelEn : current.labelZh}
-          </p>
-          <h2>{isEn ? current.titleEn : current.titleZh}</h2>
-          <p className="subtitle">{isEn ? current.subEn : current.subZh}</p>
-        </div>
+            <label className="field" htmlFor={nicknameId}>
+              <span>{t.editor.nickname}</span>
+              <input
+                ref={nicknameRef}
+                id={nicknameId}
+                type="text"
+                required
+                maxLength={30}
+                disabled={busy}
+                value={nickname}
+                onChange={e => {
+                  setNickname(e.target.value);
+                  if (localError) setLocalError('');
+                }}
+              />
+            </label>
 
-        {current.kind === 'tags' ? (
+            <div className="field">
+              <label htmlFor={ageId}>
+                <span>{t.editor.age}</span>
+              </label>
+              <div className="wizard-age-row">
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  aria-label="-"
+                  disabled={busy || (validAge !== null && validAge <= 1)}
+                  onClick={() => stepAge(-1)}
+                >
+                  −
+                </button>
+                <input
+                  id={ageId}
+                  type="number"
+                  min={1}
+                  max={120}
+                  required
+                  disabled={busy}
+                  value={age}
+                  onChange={e => {
+                    setAge(e.target.value);
+                    if (localError) setLocalError('');
+                  }}
+                />
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  aria-label="+"
+                  disabled={busy || (validAge !== null && validAge >= 120)}
+                  onClick={() => stepAge(1)}
+                >
+                  +
+                </button>
+              </div>
+              <div className="wizard-age-pills" role="group" aria-label={t.wizard.ageQuickLabel}>
+                {QUICK_AGES.map(value => {
+                  const active = age.trim() === String(value);
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={busy}
+                      className={'wizard-age-pill' + (active ? ' is-selected' : '')}
+                      onClick={() => {
+                        setAge(String(value));
+                        if (localError) setLocalError('');
+                      }}
+                    >
+                      {value}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor={majorId}>
+                <span>{t.editor.major}</span>
+              </label>
+              <input
+                id={majorId}
+                type="text"
+                maxLength={80}
+                disabled={busy}
+                value={major}
+                onChange={e => setMajor(e.target.value)}
+              />
+              <div className="wizard-chip-grid">
+                {t.wizard.colleges.map(college => {
+                  const active = major === college;
+                  return (
+                    <button
+                      key={college}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={busy}
+                      className={'wizard-choice-chip' + (active ? ' selected' : '')}
+                      onClick={() => setMajor(prev => (prev === college ? '' : college))}
+                    >
+                      {college}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor={yearId}>
+                <span>{t.editor.year}</span>
+              </label>
+              <input
+                id={yearId}
+                type="text"
+                maxLength={20}
+                disabled={busy}
+                value={year}
+                onChange={e => setYear(e.target.value)}
+              />
+              <div className="wizard-chip-grid">
+                {t.wizard.years.map(option => {
+                  const active = year === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={busy}
+                      className={'wizard-choice-chip' + (active ? ' selected' : '')}
+                      onClick={() => setYear(prev => (prev === option ? '' : option))}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {!isModal && onSwitchToForm && (
+              <button type="button" className="wizard-switch-link" disabled={busy} onClick={onSwitchToForm}>
+                {t.wizard.switchForm}
+              </button>
+            )}
+          </div>
+        </>
+      ) : current.kind === 'tags' ? (
+        <>
+          <div className="wizard-header">
+            <p className="eyebrow">
+              {current.eyebrow} · {isEn ? current.labelEn : current.labelZh}
+            </p>
+            <h2>{isEn ? current.titleEn : current.titleZh}</h2>
+            <p className="subtitle">{isEn ? current.subEn : current.subZh}</p>
+          </div>
+
           <div className="wizard-body">
             <div className="wizard-count-row">
               <span className="small">{t.wizard.recommended}</span>
@@ -512,7 +836,9 @@ export function OnboardingWizard({
             </div>
             {limitNotice && (
               <p className="small unsaved" role="status">
-                {isEn ? `Up to ${MAX_TAGS} tags allowed. Deselect one to add another.` : `最多可选择 ${MAX_TAGS} 个标签，先取消一个再继续添加。`}
+                {isEn
+                  ? `Up to ${MAX_TAGS} tags allowed. Deselect one to add another.`
+                  : `最多可选择 ${MAX_TAGS} 个标签，先取消一个再继续添加。`}
               </p>
             )}
             {current.groups.map(group => (
@@ -563,7 +889,17 @@ export function OnboardingWizard({
               </button>
             </form>
           </div>
-        ) : (
+        </>
+      ) : (
+        <>
+          <div className="wizard-header">
+            <p className="eyebrow">
+              {current.eyebrow} · {isEn ? current.labelEn : current.labelZh}
+            </p>
+            <h2>{isEn ? current.titleEn : current.titleZh}</h2>
+            <p className="subtitle">{isEn ? current.subEn : current.subZh}</p>
+          </div>
+
           <div className="wizard-body">
             <div className="wizard-count-row">
               <span className="pill">{t.wizard.mbtiBadge}</span>
@@ -589,26 +925,105 @@ export function OnboardingWizard({
                 );
               })}
             </div>
-          </div>
-        )}
 
-        <div className="wizard-footer">
-          <button
-            type="button"
-            className="wizard-back-btn"
-            aria-label={t.wizard.back}
-            disabled={step === 0 || busy}
-            onClick={() => setStep(s => Math.max(0, s - 1))}
-          >
-            &lt;
-          </button>
-          <button type="button" className="wizard-next-btn" disabled={busy} onClick={handleNext}>
-            {step < STEPS.length - 1
-              ? `${t.wizard.next} →`
-              : `${canSaveAndEnter ? t.wizard.finishSave : t.wizard.finishApply} →`}
-          </button>
-        </div>
-      </section>
+            <label className="field wizard-bio-field" htmlFor={bioId}>
+              <span>{t.wizard.bioLabel}</span>
+              <textarea
+                id={bioId}
+                maxLength={500}
+                rows={3}
+                disabled={busy}
+                value={bio}
+                placeholder={t.editor.bioPlaceholder}
+                onChange={e => setBio(e.target.value)}
+              />
+            </label>
+
+            <details className="wizard-private-details">
+              <summary>{t.wizard.privateOptionalTitle}</summary>
+              <div className="wizard-private-fields">
+                <label className="field" htmlFor={studentIdInputId}>
+                  <span>{t.editor.studentId}{t.editor.optional}</span>
+                  <input
+                    id={studentIdInputId}
+                    type="text"
+                    autoComplete="off"
+                    maxLength={40}
+                    disabled={busy}
+                    value={studentId}
+                    onChange={e => setStudentId(e.target.value)}
+                  />
+                </label>
+                <label className="field" htmlFor={wechatId}>
+                  <span>{t.editor.whatsapp}{t.editor.optional}</span>
+                  <input
+                    id={wechatId}
+                    type="text"
+                    autoComplete="off"
+                    maxLength={30}
+                    disabled={busy}
+                    value={wechat}
+                    placeholder={t.editor.whatsappPlaceholder}
+                    onChange={e => setWechat(e.target.value)}
+                  />
+                </label>
+                <label className="field" htmlFor={douyinId}>
+                  <span>{t.editor.instagram}{t.editor.optional}</span>
+                  <input
+                    id={douyinId}
+                    type="text"
+                    autoComplete="off"
+                    maxLength={30}
+                    disabled={busy}
+                    value={douyin}
+                    placeholder={t.editor.instagramPlaceholder}
+                    onChange={e => setDouyin(e.target.value)}
+                  />
+                </label>
+              </div>
+            </details>
+          </div>
+        </>
+      )}
+
+      {displayError && (
+        <p className="wizard-error" role="alert">
+          {displayError}
+        </p>
+      )}
+
+      <div className="wizard-footer">
+        <button
+          type="button"
+          className="wizard-back-btn"
+          aria-label={t.wizard.back}
+          disabled={step === 0 || busy}
+          onClick={() => {
+            setLocalError('');
+            setStep(s => Math.max(0, s - 1));
+          }}
+        >
+          &lt;
+        </button>
+        <button type="button" className="wizard-next-btn" disabled={busy} onClick={handleNext}>
+          {step < STEPS.length - 1
+            ? `${t.wizard.next} →`
+            : `${canSaveAndEnter ? t.wizard.finishSave : t.wizard.finishApply} →`}
+        </button>
+      </div>
+    </section>
+  );
+
+  if (!isModal) return shellContent;
+
+  return (
+    <div
+      className="wizard-overlay"
+      onClick={e => {
+        if (e.target === e.currentTarget && !busy) onClose?.();
+      }}
+    >
+      {shellContent}
     </div>
   );
 }

@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 async function start() {
   const user = userEvent.setup(); render(<I18nProvider><CampusPage/></I18nProvider>);
-  await screen.findByLabelText('昵称');
+  await screen.findByRole('button', {name: /编辑资料/});
   return user;
 }
 
