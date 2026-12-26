@@ -10,7 +10,7 @@ export function MatchOrbit({people, myName, onOpen}: {people: Suggestion[]; myNa
   const rings = fillRings(people.map(p => p.shared_interests.length >= 2 ? 0 : p.shared_interests.length === 1 ? 1 : 2));
   const positions = ringPositions(rings);
   return <>
-    <OrbitFrame centre={initialOf(myName)} label={t.match.orbitLabel}>
+    <OrbitFrame centre={<span className="planet-core orbit-planet-core" aria-hidden="true">{initialOf(myName)}</span>} label={t.match.orbitLabel}>
       {people.map((p, i) => positions[i] && <button key={p.id} className="orbit-item" style={positions[i]!} onClick={() => onOpen(p)}
         aria-label={t.match.orbitPerson(p.nickname || '', p.shared_interests.length)}>
         <Bubble id={p.id} name={p.nickname} photo={p.photos?.[0]} size={rings[i] === 0 ? 'big' : rings[i] === 2 ? 'small' : undefined} same={p.shared_interests.length > 0}/>

@@ -1,20 +1,39 @@
+import {useRef, useState} from 'react';
 import type {Me, Profile} from '../../lib/api';
 import type {AppCtx} from '../../lib/app';
+import {isApproved} from '../../lib/verification';
 import {SIGN_VALUES, useI18n} from '../../i18n';
+import {Bubble} from '../../components/Bubble';
 import {ProfileCard} from '../../components/ProfileCard';
+import {OnboardingWizard} from './OnboardingWizard';
 import type {ProfileDraft} from './useProfileDraft';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+const MBTI_VALUES = ['INTJ', 'INTP', 'ENTJ', 'ENTP', 'INFJ', 'INFP', 'ENFJ', 'ENFP', 'ISTJ', 'ISFJ', 'ESTJ', 'ESFJ', 'ISTP', 'ISFP', 'ESTP', 'ESFP'];
 
-/** Profile form, photos and publishing, opened once the school email is approved. Only nickname and age are required
- * (owner-confirmed 2026-12-10). The server decides every rule; this only sends requests. */
-export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: ProfileDraft; onDelete: () => void}) {
+/** Profile hero banner, 6-step tag/MBTI guide, form, photos and publishing. Only nickname and age are required.
+ * The server decides every rule; this only sends requests. */
+export function ProfileEditor({
+  ctx,
+  draft,
+  onDelete,
+  onEnterSquare,
+}: {
+  ctx: AppCtx;
+  draft: ProfileDraft;
+  onDelete: () => void;
+  onEnterSquare?: () => void;
+}) {
   const {t} = useI18n();
   const {api, busy, config, run, notify, adopt, setMe} = ctx;
   const me = ctx.me!;
   const {profile, setProfile, privateData, setPrivate, interests, setInterests, currentProfile} = draft;
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const nicknameRef = useRef<HTMLInputElement>(null);
+  const ageRef = useRef<HTMLInputElement>(null);
   const dirty = draft.isDirty(me);
+  const approved = isApproved(me);
   const update = (name: keyof Profile, value: string | number | boolean) => setProfile(p => ({...p, [name]: value}));
   const refreshMedia = async () => {const fresh = await api.request<Me>('/me'); setMe(prev => prev ? {...prev, media: fresh.media} : prev);};
 
@@ -40,10 +59,44 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
     adopt(await api.request<Me>('/me/profile/publish', 'POST', {}));
     notify(t.editor.published);
   });
+  const hasBasics = Boolean((profile.nickname || '').trim()) && Number.isInteger(profile.age) && (profile.age as number) >= 1 && (profile.age as number) <= 120;
+  const focusEditForm = () => {
+    nicknameRef.current?.scrollIntoView?.({behavior: 'smooth', block: 'center'});
+    nicknameRef.current?.focus();
+  };
+  const completeWizard = (tags: string[], mbti: string) => {
+    setWizardOpen(false);
+    const cleanTags = Array.from(new Set(tags.map(tag => tag.trim()).filter(Boolean))).slice(0, 20);
+    setInterests(cleanTags.join('，'));
+    setProfile(p => ({...p, mbti}));
+    const nextProfile: Profile = {...profile, interests: cleanTags, mbti};
+    if (hasBasics) {
+      void run(async () => {
+        const saved = await api.request<Me>(
+          '/me/user-information',
+          me.user_information_exists ? 'PATCH' : 'POST',
+          {version: me.version, profile: nextProfile, private: privateData},
+        );
+        adopt(saved);
+        notify(t.editor.saved);
+        onEnterSquare?.();
+      });
+    } else {
+      notify(t.wizard.finishApply);
+      const target = !(profile.nickname || '').trim() ? nicknameRef.current : ageRef.current;
+      target?.scrollIntoView?.({behavior: 'smooth', block: 'center'});
+      target?.focus();
+    }
+  };
+
   const isPublished = me.visibility === 'published' && !dirty;
-  const field = (name: keyof Profile, label: string, required = false, maxLength = 50) =>
+  const avatarId = me.media.find(m => m.kind === 'avatar' && ['processing', 'approved', 'rejected'].includes(m.status))?.id;
+  const activeMediaCount = me.media.filter(m => m.status !== 'deleted').length;
+  const heroMeta = [t.profileHero.campusDefault, currentProfile.major, currentProfile.year, currentProfile.mbti].filter(Boolean).join(' · ');
+
+  const field = (name: keyof Profile, label: string, required = false, maxLength = 50, inputRef?: React.RefObject<HTMLInputElement | null>) =>
     <label className="field" key={name}><span>{label}</span>
-      <input name={name} required={required} maxLength={maxLength} value={String(profile[name] ?? '')} onChange={e => update(name, e.target.value)}/>
+      <input ref={inputRef} name={name} required={required} maxLength={maxLength} value={String(profile[name] ?? '')} onChange={e => update(name, e.target.value)}/>
     </label>;
   const fileInput = (label: string, kind: 'avatar' | 'photo') =>
     <label className="field"><span>{label}</span>
@@ -65,6 +118,55 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
       {t.editor.verification(t.status[me.verification.status] || me.verification.status)}
       {!config?.minimum_age ? t.editor.noAge : ''}{!config?.verification_policy_configured ? t.editor.noPolicy : ''}
     </div>
+
+    <section className="profile-hero-card" aria-label={t.profileHero.eyebrow}>
+      <div className="profile-wave-banner" aria-hidden="true"/>
+      <div className="profile-hero-top">
+        <div className="profile-hero-avatar">
+          <Bubble id={me.user.id} name={currentProfile.nickname} photo={avatarId} size="big" alt={t.editor.avatarAlt}/>
+          <span className={'profile-online-badge ' + (approved ? 'online' : 'pending')}>
+            <span className="dot" aria-hidden="true"/>
+            {approved ? t.profileHero.online : t.profileHero.pending}
+          </span>
+        </div>
+        <button type="button" className="profile-hero-edit outline" onClick={focusEditForm}>
+          ✎ {t.profileHero.editBtn}
+        </button>
+      </div>
+      <p className="eyebrow">{t.profileHero.eyebrow}</p>
+      <h2 className="profile-hero-name">
+        {currentProfile.nickname || t.card.nickname}
+        {currentProfile.age ? <small> {currentProfile.age}</small> : null}
+      </h2>
+      <p className="profile-meta-pill">{heroMeta}</p>
+      <div className="profile-stats">
+        <div>
+          <strong>{currentProfile.interests.length}</strong>
+          <span>{t.profileHero.statTags}</span>
+        </div>
+        <div>
+          <strong>{activeMediaCount}</strong>
+          <span>{t.profileHero.statPhotos}</span>
+        </div>
+        <div>
+          <strong>{me.version}</strong>
+          <span>{t.profileHero.statVersion}</span>
+        </div>
+      </div>
+      <div className="profile-hero-tags">
+        {currentProfile.interests.map(tag => (
+          <span className="profile-tag-pill" key={tag}>{tag}</span>
+        ))}
+        <button type="button" className="profile-tag-add" disabled={busy} onClick={() => setWizardOpen(true)}>
+          {t.profileHero.addTag}
+        </button>
+        <button type="button" className="profile-tag-add outline" disabled={busy} onClick={() => setWizardOpen(true)}>
+          {t.wizard.launch}
+        </button>
+      </div>
+      <p className="small profile-details-hint">{t.profileHero.detailsSummary}</p>
+    </section>
+
     <div className="editor-layout">
       <div>
         <form className="form-card" onSubmit={e => {e.preventDefault(); void save();}}>
@@ -73,9 +175,9 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
             <h2>{t.editor.heading}</h2>
             <p className="small account-email">{t.editor.account(me.user.student_id || me.user.email)}</p>
             <div className="form-grid">
-              {field('nickname', t.editor.nickname, true, 30)}
+              {field('nickname', t.editor.nickname, true, 30, nicknameRef)}
               <label className="field"><span>{t.editor.age}</span>
-                <input type="number" min={1} max={120} required value={profile.age ?? ''} onChange={e => update('age', e.target.value === '' ? '' : Number(e.target.value))}/>
+                <input ref={ageRef} type="number" min={1} max={120} required value={profile.age ?? ''} onChange={e => update('age', e.target.value === '' ? '' : Number(e.target.value))}/>
               </label>
               {field('country', t.editor.country)}
               <label className="field"><span>{t.editor.zodiac}</span>
@@ -87,7 +189,7 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
               <label className="field"><span>{t.editor.mbti}</span>
                 <select value={profile.mbti || ''} onChange={e => update('mbti', e.target.value)}>
                   <option value="">{t.editor.zodiacNone}</option>
-                  {['INTJ', 'INTP', 'ENTJ', 'ENTP', 'INFJ', 'INFP', 'ENFJ', 'ENFP', 'ISTJ', 'ISFJ', 'ESTJ', 'ESFJ', 'ISTP', 'ISFP', 'ESTP', 'ESFP'].map(value => (
+                  {MBTI_VALUES.map(value => (
                     <option key={value} value={value}>{value}</option>
                   ))}
                 </select>
@@ -168,5 +270,16 @@ export function ProfileEditor({ctx, draft, onDelete}: {ctx: AppCtx; draft: Profi
         {dirty && <p className="small unsaved">{t.editor.unsaved}</p>}
       </aside>
     </div>
+
+    {wizardOpen && (
+      <OnboardingWizard
+        initialTags={currentProfile.interests}
+        initialMbti={profile.mbti || ''}
+        canSaveAndEnter={hasBasics}
+        busy={busy}
+        onClose={() => setWizardOpen(false)}
+        onComplete={completeWizard}
+      />
+    )}
   </>;
 }

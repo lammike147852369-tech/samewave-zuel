@@ -23,8 +23,8 @@ export function ProfileCard({profile, media, own = false, onOpen, footer}: Props
           <h3>{profile.nickname || t.card.nickname} {profile.age && <small>{profile.age}</small>}</h3>
         </div>
       </div>
-      <p className="small">{meta || t.card.metaEmpty}</p>
-      <p>{profile.bio || t.card.bioEmpty}</p>
+      <p className="small profile-card-meta">{meta || t.card.metaEmpty}</p>
+      <p className="profile-card-bio">{profile.bio || t.card.bioEmpty}</p>
       <div className="tags">{profile.interests?.map(tag => <span className="tag" key={tag}>{tag}</span>)}</div>
       {footer}
       {onOpen && <button className="outline" onClick={onOpen}>{t.card.open}</button>}

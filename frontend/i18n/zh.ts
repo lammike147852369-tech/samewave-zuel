@@ -3,6 +3,8 @@ export const zh = {
   skip: '跳至主要内容',
   brandAria: '同频 Campus 首页',
   campusPill: '中南财经政法大学',
+  campusSubPill: '中南大 · 南湖校区',
+  composeFab: '发布瞬间',
   navAria: '主要导航',
   nav: {square: '校园广场', discover: '发现同频', events: '一起出发', chat: '聊天', profile: '我的资料', login: '注册 / 登录'},
   sidebarStrong: '不必成为所有人的同频。',
@@ -217,6 +219,32 @@ export const zh = {
     report: '举报资料', reason: '举报原因',
     reasons: {harassment: '骚扰', fake_identity: '疑似虚假身份', inappropriate_content: '不当内容', other: '其他'},
     details: '补充说明', submit: '提交举报', reported: '举报已提交，等待处理。',
+  },
+  wizard: {
+    launch: '✨ 首次标签引导', badge: '首次标签引导', skip: '跳过本步', close: '关闭引导', back: '上一步', next: '下一步',
+    finishSave: '保存并进入校园广场', finishApply: '应用到我的资料', recommended: '推荐标签',
+    customPlaceholder: '添加自定义标签（如：南湖夜跑）', customAdd: '添加 +',
+    mbtiBadge: '推荐填写', mbtiPick: '选择一个类型', mbtiHint: '16 种 · 单选',
+    selectedCount: (n: number, max: number) => `已选 ${n} / ${max}`,
+  },
+  squareHero: {
+    goTitle: '一起出发', goDesc: '发组局 · 找搭子 · 线下见', goCta: '发起活动 →',
+    momentTitle: '发布瞬间', momentDesc: '分享新鲜事与日常', momentCta: '立即发布 →',
+    filterAll: '全部', filterBuddy: '找搭子', filterDaily: '日常动态',
+    campusSpots: ['南湖操场', '环湖运动场', '文泰楼自习室', '首义图书馆', '五羊广场'],
+  },
+  matchHero: {
+    badge: (n: number) => n > 0 ? `基于共同兴趣规则 · ${n} 位可推荐同学` : '基于共同兴趣规则排序',
+    title: '同频即刻匹配', subtitle: '寻找此刻与你兴趣最同频的同学（规则排序，非 AI）',
+    start: '✨ 开始匹配', modalTitle: '匹配到同频同学',
+    sharedCount: (n: number, list: string) => n > 0 ? `你们有 ${n} 个共同爱好：${list}` : '还没有完全相同的兴趣，可以先看看对方的资料。',
+    sharedBadge: (n: number) => n > 0 ? `共同兴趣 ${n} 项` : '同校同学',
+    nextCandidate: '换一位', chatNow: '聊聊看 →',
+  },
+  profileHero: {
+    eyebrow: 'MY PROFILE', online: '已核验', pending: '待核验', editBtn: '编辑资料',
+    campusDefault: '中南大 · 南湖校区', statTags: '兴趣标签', statPhotos: '照片', statVersion: '资料版本',
+    addTag: '+ 添加', detailsSummary: '查看详细资料与编辑表单（学号、联系方式、隐私）',
   },
 };
 export type Dict = typeof zh;

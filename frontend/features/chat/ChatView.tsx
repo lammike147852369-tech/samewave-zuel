@@ -105,13 +105,16 @@ export function ChatView({ctx, conversations, openPeer, onOpenPeer, onReload, on
             <div className="tags starters">{[...(thread.shared_interests?.[0] ? t.chat.starters(thread.shared_interests[0]) : []), ...t.chat.startersGeneric].slice(0, 3).map(line =>
               <button key={line} type="button" className="tag" onClick={() => setText(line)}>{line}</button>)}</div>
           </div>}
-          {thread.messages.map(m => <p key={m.id} className={'msg ' + (m.mine ? 'mine' : 'theirs')}>
-            {m.invite ? <span className="msg-body invite">
-              <span className="small">{m.mine ? t.chat.inviteMine : t.chat.inviteTheirs}</span>
-              {m.event ? <><strong>{m.event.title}</strong><span>{day(m.event.starts_at)}</span><span>{m.event.place}</span>
-                <button type="button" className="outline" onClick={() => onOpenEvent(m.event!.id)}>{t.chat.inviteOpen}</button></> : <span>{t.chat.inviteGone}</span>}
-            </span> : <span className="msg-body">{m.body}</span>}<time className="small">{clock(m.created_at)}</time>
-          </p>)}
+          {thread.messages.map(m => <div key={m.id} className={'chat-msg-row ' + (m.mine ? 'mine' : 'theirs')}>
+            {!m.mine && <Bubble id={thread.peer.id} name={thread.peer.nickname} photo={thread.peer.photos?.[0]} size="small"/>}
+            <p className={'msg ' + (m.mine ? 'mine' : 'theirs')}>
+              {m.invite ? <span className="msg-body invite">
+                <span className="small">{m.mine ? t.chat.inviteMine : t.chat.inviteTheirs}</span>
+                {m.event ? <><strong>{m.event.title}</strong><span>{day(m.event.starts_at)}</span><span>{m.event.place}</span>
+                  <button type="button" className="outline" onClick={() => onOpenEvent(m.event!.id)}>{t.chat.inviteOpen}</button></> : <span>{t.chat.inviteGone}</span>}
+              </span> : <span className="msg-body">{m.body}</span>}<time className="small">{clock(m.created_at)}</time>
+            </p>
+          </div>)}
         </div>
         {picker && <div className="invite-picker" role="group" aria-label={t.chat.inviteTitle}>
           <p className="small">{t.chat.inviteTitle}</p>
@@ -124,7 +127,12 @@ export function ChatView({ctx, conversations, openPeer, onOpenPeer, onReload, on
         <form className="chat-compose" onSubmit={e => {e.preventDefault(); void send();}}>
           <button type="button" className="icon" aria-label={t.chat.inviteButton} aria-expanded={!!picker} disabled={busy} onClick={openPicker}>⚄</button>
           <input aria-label={t.chat.inputLabel} placeholder={t.chat.placeholder} maxLength={1000} value={text} onChange={e => setText(e.target.value)} autoComplete="off"/>
-          <button className="primary" type="submit" disabled={busy || !text.trim()}>{t.chat.send}</button>
+          <button className="primary chat-send-circle" type="submit" aria-label={t.chat.send} disabled={busy || !text.trim()}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M22 2L11 13"/>
+              <path d="M22 2L15 22l-4-9-9-4 20-7z"/>
+            </svg>
+          </button>
         </form>
       </> : <p className="small chat-hint">{t.chat.loading}</p>}
     </section>}

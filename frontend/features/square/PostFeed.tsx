@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useState, type RefObject} from 'react';
 import type {SquareComment, SquarePost} from '../../lib/api';
 import type {AppCtx} from '../../lib/app';
 import {useI18n} from '../../i18n';
@@ -12,7 +12,7 @@ import {stamp} from './SquareView';
 const MAX_TAGS = 3;
 type Open = {id: number; kind: 'comments' | 'report'; comments?: SquareComment[]} | null;
 
-export function PostFeed({ctx, onProfile}: {ctx: AppCtx; onProfile: (id: string) => void}) {
+export function PostFeed({ctx, onProfile, composerRef}: {ctx: AppCtx; onProfile: (id: string) => void; composerRef?: RefObject<HTMLTextAreaElement | null>}) {
   const {t} = useI18n();
   const {api, busy, run, notify, me} = ctx;
   const [posts, setPosts] = useState<SquarePost[]>([]), [next, setNext] = useState<number | null>(null), [loaded, setLoaded] = useState(false);
@@ -84,7 +84,7 @@ export function PostFeed({ctx, onProfile}: {ctx: AppCtx; onProfile: (id: string)
   return <div className="square-feed">
     <form className="form-card composer" onSubmit={e => {e.preventDefault(); void publish();}}>
       <label className="field"><span>{t.square.composeLabel}</span>
-        <textarea rows={3} maxLength={500} value={body} onChange={e => setBody(e.target.value)} placeholder={t.square.composePlaceholder}/>
+        <textarea ref={composerRef} rows={3} maxLength={500} value={body} onChange={e => setBody(e.target.value)} placeholder={t.square.composePlaceholder}/>
       </label>
       {myTags.length > 0 && <div className="tags" role="group" aria-label={t.square.tagsLabel}>{myTags.map(tag => {
         const selected = tags.includes(tag);

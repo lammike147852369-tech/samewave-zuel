@@ -1,5 +1,9 @@
 export function Logo() {
-  return <svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#f3eeff"/><path d="M9 21c3-13 8-13 11-1s7 12 11-2M9 28c4-13 8-13 11-1" stroke="#17123a" strokeWidth="3" strokeLinecap="round"/></svg>;
+  return <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" style={{filter: 'drop-shadow(0 6px 14px rgba(248, 158, 104, 0.28))'}}>
+    <rect width="40" height="40" rx="13" fill="#ffffff"/>
+    <path d="M8.5 21.5c3-11.5 8-11.5 11.5-.5s8 11 11.5-1.5" stroke="#1b1440" strokeWidth="3.1" strokeLinecap="round"/>
+    <path d="M10.5 28c3.2-9 7.2-9 9.8-.5" stroke="#1b1440" strokeWidth="2.8" strokeLinecap="round" opacity="0.88"/>
+  </svg>;
 }
 const paths: Record<string, React.ReactNode> = {
   profile: <><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
