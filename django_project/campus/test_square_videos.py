@@ -20,6 +20,22 @@ needs_ffmpeg = unittest.skipUnless(FFMPEG, 'ffmpeg and ffprobe are required (scr
 _made = {}
 
 
+def _mux_clip(ffmpeg, raw, out, rotate=None, private=True):
+    meta = ['-metadata', 'location=+02.9440+101.8740/', '-metadata', 'creation_time=2026-12-01T10:00:00Z',
+            '-metadata:s:v:0', 'handler_name=SecretPhone 15'] if private else []
+    if rotate:
+        tried = subprocess.run([ffmpeg, '-v', 'error', '-display_rotation:v:0', str(rotate),
+                                '-i', str(raw), '-c', 'copy', *meta, str(out)], capture_output=True)
+        if tried.returncode == 0:
+            return
+        if b'display_rotation' not in (tried.stderr or b''):
+            raise subprocess.CalledProcessError(tried.returncode, tried.args, tried.stdout, tried.stderr)
+        subprocess.run([ffmpeg, '-v', 'error', '-i', str(raw), '-c', 'copy',
+                        '-metadata:s:v:0', f'rotate={rotate}', *meta, str(out)], check=True)
+    else:
+        subprocess.run([ffmpeg, '-v', 'error', '-i', str(raw), '-c', 'copy', *meta, str(out)], check=True)
+
+
 def clip(seconds=2, size='640x360', rate=60, rotate=None, private=True, container='mov'):
     """A phone-like clip with sound; by default it carries a place (GPS), a device name and a date."""
     key = (seconds, size, rate, rotate, private, container)
@@ -31,14 +47,7 @@ def clip(seconds=2, size='640x360', rate=60, rotate=None, private=True, containe
                 else ['-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac']
             subprocess.run([ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f'testsrc=size={size}:rate={rate}:duration={seconds}',
                             '-f', 'lavfi', '-i', f'sine=frequency=440:duration={seconds}', *codec, '-shortest', str(raw)], check=True)
-            command = [ffmpeg, '-v', 'error']
-            if rotate:
-                command += ['-display_rotation:v:0', str(rotate)]
-            command += ['-i', str(raw), '-c', 'copy']
-            if private:
-                command += ['-metadata', 'location=+02.9440+101.8740/', '-metadata', 'creation_time=2026-12-01T10:00:00Z',
-                            '-metadata:s:v:0', 'handler_name=SecretPhone 15']
-            subprocess.run(command + [str(out)], check=True)
+            _mux_clip(ffmpeg, raw, out, rotate=rotate, private=private)
             _made[key] = out.read_bytes()
     return _made[key]
 
@@ -237,6 +246,35 @@ class FormatAndProcessingTest(VideoFixture, TestCase):
         poster = videos.stores(self.app)[1].get(video_id)
         self.assertEqual(poster[:3], b'\xff\xd8\xff')
         self.assertNotIn(b'Exif', poster[:200])
+
+    def test_clip_rotation_falls_back_to_stream_rotate_metadata_on_ffmpeg_4(self):
+        calls = []
+
+        def fake_fallback(args, **kwargs):
+            calls.append((args, kwargs))
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(args, 1, b'', b"Unrecognized option 'display_rotation:v:0'.\n")
+            return subprocess.CompletedProcess(args, 0, b'', b'')
+
+        with patch('campus.test_square_videos.subprocess.run', side_effect=fake_fallback):
+            _mux_clip('ffmpeg', 'raw.mov', 'out.mov', rotate=90, private=False)
+        self.assertEqual(len(calls), 2)
+        self.assertIn('-display_rotation:v:0', calls[0][0])
+        self.assertEqual(calls[1][0][-3:], ['-metadata:s:v:0', 'rotate=90', 'out.mov'])
+        self.assertTrue(calls[1][1].get('check'))
+
+        error_calls = []
+
+        def fake_error(args, **kwargs):
+            error_calls.append(args)
+            return subprocess.CompletedProcess(args, 1, b'', b'Invalid data found\n')
+
+        with patch('campus.test_square_videos.subprocess.run', side_effect=fake_error):
+            with self.assertRaises(subprocess.CalledProcessError) as ctx:
+                _mux_clip('ffmpeg', 'raw.mov', 'out.mov', rotate=90, private=False)
+        self.assertEqual(len(error_calls), 1)
+        self.assertEqual(ctx.exception.returncode, 1)
+        self.assertEqual(ctx.exception.stderr, b'Invalid data found\n')
 
     def test_too_high_a_resolution_is_refused(self):
         a = Student(self, 'a', ['摄影'])
