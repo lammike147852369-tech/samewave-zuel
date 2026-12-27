@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, expect, it, vi} from 'vitest';
@@ -288,4 +290,47 @@ it('disables spotlight matching when suggestions are empty and supports mutual m
   expect(log.querySelector('.chat-msg-row.theirs')).not.toBeNull();
   expect(Array.from(log.querySelectorAll('.msg-body')).map(el => el.textContent)).toEqual(['周五见！']);
   expect(screen.getByRole('button', {name: '发送'})).toHaveClass('chat-send-circle');
+});
+
+it('keeps visual polish CSS rules balanced and renders expected Square & Discover layout hooks', async () => {
+  const css = readFileSync(resolve(__dirname, '../app/globals.css'), 'utf8');
+  expect((css.match(/\{/g) || []).length).toBe((css.match(/\}/g) || []).length);
+
+  // Dark cosmic file input selector button
+  expect(css).toMatch(/\.field input\[type=['"]file['"]\]::file-selector-button\s*\{/);
+  // Discover planet ring & non-overlapping perimeter tag rules
+  expect(css).toMatch(/\.planet-ring\.r-b\b[^\{]*\{/);
+  expect(css).toMatch(/\.planet-tag\.t1\s*\{/);
+  expect(css).toMatch(/\.planet-tag\.t2\s*\{/);
+  expect(css).toMatch(/\.planet-tag\.t3\s*\{/);
+  // Single-line Discover segmented tabs
+  expect(css).toMatch(/\.segmented button\s*\{[^}]*white-space:\s*nowrap/);
+  // Static inline 7-step onboarding footer (non-occluding)
+  expect(css).toMatch(/\.wizard-inline\s+\.wizard-footer\s*\{[^}]*position:\s*static/);
+  // Square composer media picker reset
+  expect(css).toMatch(/\.media-pickers\s+\.picture-picker[\s\S]*?\.media-pickers\s+\.video-picker\s*\{[^}]*margin-top:\s*0/);
+
+  const user = userEvent.setup();
+  render(<I18nProvider><CampusPage/></I18nProvider>);
+  await screen.findByRole('button', {name: /编辑资料/});
+
+  // Square composer mounts .media-pickers containing both pickers
+  await user.click(screen.getByRole('button', {name: '校园广场'}));
+  await screen.findByRole('heading', {name: '校园广场'});
+  const mediaPickers = document.querySelector('.media-pickers');
+  expect(mediaPickers).not.toBeNull();
+  expect(mediaPickers?.querySelector('.picture-picker')).not.toBeNull();
+  expect(mediaPickers?.querySelector('.video-picker')).not.toBeNull();
+
+  // Discover mounts .planet-stage with rings, core, and t1/t2/t3 tags
+  await user.click(screen.getByRole('button', {name: '发现同频'}));
+  await screen.findByText('为你推荐');
+  const stage = document.querySelector('.planet-stage');
+  expect(stage).not.toBeNull();
+  expect(stage?.querySelector('.planet-ring.r-a')).not.toBeNull();
+  expect(stage?.querySelector('.planet-ring.r-b')).not.toBeNull();
+  expect(stage?.querySelector('.planet-core')).not.toBeNull();
+  expect(stage?.querySelector('.planet-tag.t1')).not.toBeNull();
+  expect(stage?.querySelector('.planet-tag.t2')).not.toBeNull();
+  expect(stage?.querySelector('.planet-tag.t3')).not.toBeNull();
 });
