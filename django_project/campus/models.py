@@ -329,3 +329,18 @@ class Presence(models.Model):
         indexes = [models.Index(fields=['cell_lat', 'cell_lng', 'expires_at'], name='presence_cell_fresh')]
         verbose_name = '附近位置'
         verbose_name_plural = '附近位置'
+
+
+class StudentPenalty(models.Model):
+    """Temporary penalty-box (小黑屋) restriction on a student account."""
+    user = models.CharField('用户', max_length=64, primary_key=True)
+    until = models.DateTimeField('解除时间', db_index=True)
+    reason = models.CharField('原因', max_length=200, blank=True, default='')
+    actor = models.CharField('操作人', max_length=64)
+    created_at = models.DateTimeField('创建时间', auto_now=True)
+
+    class Meta:
+        db_table = 'campus_student_penalty'
+        ordering = ['-until']
+        verbose_name = '小黑屋记录'
+        verbose_name_plural = '小黑屋记录'

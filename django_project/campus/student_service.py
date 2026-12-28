@@ -1,7 +1,7 @@
 """Student APIs persist native profiles and compatibility state atomically."""
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from . import chat, events, matching, nearby, pictures, square, videos
+from . import chat, events, matching, nearby, penalty, pictures, square, videos
 from .services import Campus, Error
 
 PROFILE_FIELDS = ('nickname', 'age', 'country', 'zodiac', 'mbti', 'major', 'year', 'bio',
@@ -18,6 +18,7 @@ class DjangoCampus(Campus):
         if info is not None and info.version == result['version']:
             result['profile'] = {name: getattr(info, name) for name in PROFILE_FIELDS}
             result['private'] = {name: getattr(info, name) for name in PRIVATE_FIELDS if getattr(info, name)}
+        result['penalty'] = penalty.active_for(self, user_id)
         return result
 
     def persist_information(self, db, user_id):
@@ -81,25 +82,31 @@ class DjangoCampus(Campus):
                 return super().dispatch('PATCH', '/me/profile', payload, token, csrf, ip)
             if path in ('/matches', '/matches/suggestions', '/likes') or path.startswith('/likes/'):
                 session = self.session(db, token, csrf, method != 'GET')
+                penalty.check_allowed(self, session['user_id'], method, path)
                 result = matching.dispatch(self, db, session['user_id'], method, path, payload)
                 if method == 'DELETE':  # a withdrawn like ends the match, so contact sharing ends too
                     chat.unshare_pair(session['user_id'], path.rsplit('/', 1)[1])
                 return result
             if path == '/nearby' or path.startswith('/nearby/'):
                 session = self.session(db, token, csrf, method != 'GET')
+                penalty.check_allowed(self, session['user_id'], method, path)
                 return nearby.dispatch(self, db, session['user_id'], method, path, payload)
             if path == '/events' or path.startswith('/events/'):
                 session = self.session(db, token, csrf, method != 'GET')
+                penalty.check_allowed(self, session['user_id'], method, path)
                 return events.dispatch(self, db, session['user_id'], method, path, payload)
             if path.startswith('/square/'):
                 session = self.session(db, token, csrf, method != 'GET')
+                penalty.check_allowed(self, session['user_id'], method, path)
                 return square.dispatch(self, db, session['user_id'], method, path, payload)
             if path == '/chats' or path.startswith('/chats/'):
                 session = self.session(db, token, csrf, method != 'GET')
+                penalty.check_allowed(self, session['user_id'], method, path)
                 return chat.dispatch(self, db, session['user_id'], method, path, payload)
             actor = None
             if method != 'GET':
                 actor = self.session(db, token, csrf, True)['user_id']
+                penalty.check_allowed(self, actor, method, path)
             result = super().dispatch(method, path, payload, token, csrf, ip)
             if method == 'GET' and (path == '/profiles' or path.startswith('/profiles/')):
                 # Each profile says whether the viewer follows it (2026-12-11), so a follow
@@ -119,6 +126,7 @@ class DjangoCampus(Campus):
                 square.forget([actor], self)
                 events.forget([actor])
                 nearby.forget([actor])
+                penalty.forget([actor])
             elif (actor and path != '/me/profile'
                   and (path in ('/me/verification', '/me/profile/publish', '/me/profile/pause') or path.startswith('/media/'))
                   and UserInformation.objects.filter(pk=actor).exists()):
@@ -153,4 +161,6 @@ class DjangoCampus(Campus):
             events.trim(90, self.clock())
             nearby.forget(ids)
             nearby.expire(self.clock())
+            penalty.forget(ids)
+            penalty.expire(self.clock())
             super().cleanup()

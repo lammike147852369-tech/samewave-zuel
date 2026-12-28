@@ -28,6 +28,7 @@ export const en: Dict = {
   footer: 'SameWave Campus · everyone deserves to be truly known.',
   genericError: 'Connection failed. Please try again.',
   bootError: 'Connection failed',
+  penaltyNotice: (untilText: string, reason?: string) => `Your account is temporarily restricted until ${untilText}${reason ? ` (reason: ${reason})` : ''}. Your profile is paused and posting or interacting is disabled.`,
   status: {draft: 'Draft', published: 'Published', paused: 'Paused', unsubmitted: 'Not submitted', pending: 'Pending review', approved: 'Approved', rejected: 'Rejected', processing: 'Awaiting photo review', deleted: 'Deleted'},
   signs: ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'],
   popular: ['Board games', 'Coffee', 'Indie music', 'Film photography', 'Reading', 'Hiking', 'Birdwatching', 'Cooking'],

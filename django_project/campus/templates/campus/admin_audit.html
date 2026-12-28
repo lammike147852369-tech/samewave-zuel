@@ -1,0 +1,46 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="adm">
+  {% include "campus/_admin_nav.html" with active_nav="audit" %}
+
+  <div class="adm-tabs" role="tablist" aria-label="审计范围">
+    <a href="?scope=admin{% if action_filter %}&amp;action={{ action_filter|urlencode }}{% endif %}" class="{% if scope == 'admin' %}active{% endif %}">仅管理员</a>
+    <a href="?scope=all{% if action_filter %}&amp;action={{ action_filter|urlencode }}{% endif %}" class="{% if scope == 'all' %}active{% endif %}">全部操作</a>
+  </div>
+
+  <form method="get" class="adm-toolbar">
+    <input type="hidden" name="scope" value="{{ scope }}">
+    <select name="action" aria-label="按动作筛选">
+      <option value="">全部动作</option>
+      {% for act in action_options %}
+        <option value="{{ act }}" {% if action_filter == act %}selected{% endif %}>{{ act }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">筛选</button>
+    <a class="adm-btn secondary" href="?scope={{ scope }}">重置</a>
+    <span class="adm-meta" style="margin-left:auto">最近 {{ logs|length }} 条（最多展示 100 条）</span>
+  </form>
+
+  <div class="adm-section">
+    {% if logs %}
+    <div class="adm-table-wrap">
+      <table>
+        <tr><th>时间</th><th>操作人</th><th>动作</th><th>目标</th></tr>
+        {% for row in logs %}
+        <tr>
+          <td style="white-space:nowrap">{{ row.created_at_str }}</td>
+          <td><span class="adm-badge {% if row.actor|slice:':6' == 'admin:' %}active{% else %}neutral{% endif %}">{{ row.actor }}</span></td>
+          <td><span class="adm-mono">{{ row.action }}</span></td>
+          <td>
+            {% if row.target_label %}<strong>{{ row.target_label }}</strong> <span class="adm-mono adm-meta">{{ row.target }}</span>{% else %}<span class="adm-mono">{{ row.target }}</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <p class="adm-empty">暂无匹配的审计记录。</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

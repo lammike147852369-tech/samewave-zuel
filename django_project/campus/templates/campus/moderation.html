@@ -1,13 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
-<style>
-.mod h2{margin:28px 0 10px}.mod table{width:100%;border-collapse:collapse}.mod th,.mod td{padding:8px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}
-.mod form{display:inline}.mod button{margin:2px 4px 2px 0;padding:6px 12px;border-radius:6px;border:1px solid #245c49;background:#245c49;color:#fff;cursor:pointer}
-.mod button.warn{background:#fff;color:#a33;border-color:#a33}.mod img{max-width:220px;max-height:220px;border-radius:8px;display:block}
-.mod .note{background:#f4f6ee;padding:10px 14px;border-radius:8px;margin:10px 0}.mod .empty{color:#777}
-.mod .reported-picture{display:inline-block;margin:8px 8px 0 0}.mod .reported-picture img{max-width:160px;max-height:160px}
-</style>
-<div class="mod">
+<div class="adm mod">
+  {% include "campus/_admin_nav.html" with active_nav="moderation" %}
   <p class="note">仅站点负责人可见。这里显示的邮箱和学生 ID 仅用于审核，每次查看和操作都会写入审计记录。<br>Owner only. Email and student ID are shown only for review; every view and decision is logged.</p>
   {% if not policy_configured %}<p class="note">尚未配置 VERIFICATION_POLICY，无法批准学生资格。 VERIFICATION_POLICY is not set, so student status cannot be approved yet.</p>{% endif %}
 
@@ -37,7 +31,9 @@
       <button class="warn" name="action" value="remove-post">删除帖子 Remove post</button></form>{% endif %}
     {% if r.message %}<form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ r.message.id }}">
       <button class="warn" name="action" value="remove-room-message">删除消息 Remove message</button></form>{% endif %}
-    {% if r.target.id %}<form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认封禁该账号？ Ban this account?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.target.id }}">
+    {% if r.target.id %}<form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该账号关进小黑屋 3 天？ Restrict this account for 3 days?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.target.id }}"><input type="hidden" name="hours" value="72"><input type="hidden" name="reason" value="举报违规处置">
+      <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button></form>
+    <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认封禁该账号？ Ban this account?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.target.id }}">
       <button class="warn" name="action" value="ban-user">封禁账号 Ban</button></form>{% endif %}
   </td></tr>{% endfor %}</table>{% else %}<p class="empty">没有待处理的举报。 Nothing waiting.</p>{% endif %}
 </div>

@@ -51,6 +51,7 @@ export function Shell({page, me, config, busy, message, error, onNavigate, onLog
           </div>
         </header>
         <main id="main" aria-busy={busy}>
+          {me?.penalty?.active && <div className="penalty-banner" role="status">{t.penaltyNotice(new Date(me.penalty.until * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}), me.penalty.reason)}</div>}
           {message && <div className={'live-message ' + (error ? 'error' : '')} role={error ? 'alert' : 'status'}>{message}</div>}
           {children}
           <footer className="page-footer">{t.footer}</footer>

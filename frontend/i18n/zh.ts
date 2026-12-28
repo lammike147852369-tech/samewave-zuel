@@ -27,6 +27,7 @@ export const zh = {
   footer: '同频 Campus · 每个人，都值得被认真认识。',
   genericError: '连接失败，请重试。',
   bootError: '连接失败',
+  penaltyNotice: (untilText: string, reason?: string) => `你的账号目前处于小黑屋限制中，至 ${untilText} 自动解除${reason ? `（原因：${reason}）` : ''}。期间资料暂停展示，暂时无法发言、发帖或互动。`,
   status: {draft: '草稿', published: '已发布', paused: '已暂停', unsubmitted: '未提交', pending: '待审核', approved: '已通过', rejected: '未通过', processing: '待照片审核', deleted: '已删除'} as Record<string, string>,
   signs: ['白羊座', '金牛座', '双子座', '巨蟹座', '狮子座', '处女座', '天秤座', '天蝎座', '射手座', '摩羯座', '水瓶座', '双鱼座'],
   popular: ['桌游', '咖啡', '独立音乐', '胶片摄影', '阅读', '徒步', '观鸟', '烹饪'],
