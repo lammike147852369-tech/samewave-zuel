@@ -1,0 +1,96 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="adm">
+  {% include "campus/_admin_nav.html" with active_nav="dashboard" %}
+  <p class="adm-note">仅站点负责人可见。本页面仅显示统计计数与运营状态，绝不读取或展示学生微信号、抖音号及私聊消息正文。每次查看都会写入审计记录。</p>
+
+  <div class="adm-grid">
+    <div class="adm-card">
+      <div class="adm-kpi-label">学生总数</div>
+      <div class="adm-kpi-val">{{ stats.users_total }}</div>
+      <div class="adm-kpi-sub">正常 {{ stats.users_active }} · 封禁 {{ stats.users_banned }} · 近 7 日新增 {{ stats.users_recent }}</div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">当前小黑屋</div>
+      <div class="adm-kpi-val {% if stats.jailed_count %}warn{% endif %}">{{ stats.jailed_count }}</div>
+      <div class="adm-kpi-sub"><a href="{% url 'campus-admin-students' %}?status=jailed">查看限制中账号 →</a></div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">公开资料</div>
+      <div class="adm-kpi-val ok">{{ stats.profiles.published }}</div>
+      <div class="adm-kpi-sub">暂停 {{ stats.profiles.paused }} · 草稿 {{ stats.profiles.draft }}</div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">待审核事项</div>
+      <div class="adm-kpi-val {% if stats.pending_verifications or stats.pending_reports or stats.pending_photos %}warn{% endif %}">{{ stats.pending_verifications|add:stats.pending_reports|add:stats.pending_photos }}</div>
+      <div class="adm-kpi-sub">核验 {{ stats.pending_verifications }} · 举报 {{ stats.pending_reports }} · 照片 {{ stats.pending_photos }}</div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">广场有效动态</div>
+      <div class="adm-kpi-val">{{ stats.posts_active }}</div>
+      <div class="adm-kpi-sub">近 7 日新增 {{ stats.posts_recent }} · 图片 {{ stats.pictures_total }}</div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">活动（未取消）</div>
+      <div class="adm-kpi-val">{{ stats.events_active }}</div>
+      <div class="adm-kpi-sub">进行中/即将开始 · 历史共 {{ stats.events_total }}</div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-kpi-label">互相关注 / 私聊计数</div>
+      <div class="adm-kpi-val">{{ stats.mutual_pairs }}</div>
+      <div class="adm-kpi-sub">互关对数 · 私聊消息总数 {{ stats.messages_total }}（不读取正文）</div>
+    </div>
+  </div>
+
+  <div class="adm-section">
+    <h2>快捷入口</h2>
+    <div class="adm-quick">
+      <a class="adm-btn" href="{% url 'campus-moderation' %}">打开审核队列</a>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-students' %}">学生与小黑屋管理</a>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-content' %}?tab=posts">巡检广场动态</a>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-content' %}?tab=events">巡检一起出发活动</a>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-content' %}?tab=videos">查看视频转码状态</a>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-audit' %}">查看操作审计</a>
+    </div>
+  </div>
+
+  <div class="adm-section">
+    <h2>视频转码状态 <a class="adm-btn secondary" href="{% url 'campus-admin-content' %}?tab=videos">进入视频监控</a></h2>
+    <div class="adm-quick">
+      <span class="adm-badge ready">可发布 ready：{{ stats.videos.ready }}</span>
+      <span class="adm-badge processing">处理中 processing：{{ stats.videos.processing }}</span>
+      <span class="adm-badge uploading">上传中 uploading：{{ stats.videos.uploading }}</span>
+      <span class="adm-badge failed">失败 failed：{{ stats.videos.failed }}</span>
+    </div>
+  </div>
+
+  <div class="adm-section">
+    <h2>当前小黑屋名单（{{ jailed_list|length }}）</h2>
+    {% if jailed_list %}
+    <div class="adm-table-wrap">
+      <table>
+        <tr><th>学生</th><th>学号</th><th>限制原因</th><th>解除时间</th><th>操作人</th><th>操作</th></tr>
+        {% for j in jailed_list %}
+        <tr>
+          <td><strong>{{ j.nickname }}</strong><div class="adm-meta adm-mono">{{ j.user_id }}</div></td>
+          <td>{{ j.student_id|default:"—" }}</td>
+          <td>{{ j.reason|default:"（未填写）" }}</td>
+          <td>{{ j.until_str }}</td>
+          <td>{{ j.actor }}</td>
+          <td>
+            <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}
+              <input type="hidden" name="target" value="{{ j.user_id }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button name="action" value="unjail-user">移出小黑屋</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <p class="adm-empty">目前没有处于小黑屋限制中的学生。</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,217 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="adm">
+  {% include "campus/_admin_nav.html" with active_nav="content" %}
+
+  <div class="adm-tabs" role="tablist" aria-label="内容分类">
+    <a href="?tab=posts" class="{% if tab == 'posts' %}active{% endif %}">广场动态</a>
+    <a href="?tab=room" class="{% if tab == 'room' %}active{% endif %}">全校聊天室</a>
+    <a href="?tab=events" class="{% if tab == 'events' %}active{% endif %}">一起出发活动</a>
+    <a href="?tab=videos" class="{% if tab == 'videos' %}active{% endif %}">视频转码监控</a>
+  </div>
+
+  <form method="get" class="adm-toolbar">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="按关键词筛选当前分类">
+    <button type="submit">搜索</button>
+    <a class="adm-btn secondary" href="?tab={{ tab }}">重置</a>
+  </form>
+
+  <div class="adm-section">
+    {% if tab == 'posts' %}
+      <h2>广场动态（最近 {{ items|length }} 条）</h2>
+      {% if items %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>编号 / 作者</th><th>正文与媒体</th><th>互动 / 状态</th><th>操作</th></tr>
+          {% for p in items %}
+          <tr>
+            <td>
+              <strong>#{{ p.id }}</strong> · {{ p.author.nickname }}
+              {% if p.author.penalty %}<div><span class="adm-badge jailed">小黑屋至 {{ p.author.penalty.until_str }}</span></div>{% endif %}
+              <div class="adm-meta">{{ p.created_at_str }}</div>
+              <div class="adm-meta adm-mono">{{ p.author.id }}</div>
+            </td>
+            <td>
+              <div>{{ p.body|default:"（无文字）" }}</div>
+              {% if p.tags %}<div class="adm-meta">{% for tag in p.tags %}<span class="adm-badge tag">{{ tag }}</span>{% endfor %}</div>{% endif %}
+              {% for pid in p.pictures %}
+                <div class="adm-thumb">
+                  <a href="{% url 'campus-moderation-picture' pid %}?size=full" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-picture' pid %}" alt="动态图片"></a>
+                  <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这张图片？')">{% csrf_token %}
+                    <input type="hidden" name="target" value="{{ pid }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button class="warn" name="action" value="delete-picture">删除图片</button>
+                  </form>
+                </div>
+              {% endfor %}
+              {% if p.video %}
+                <div class="adm-thumb">
+                  <a href="{% url 'campus-moderation-video' p.video %}" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-video' p.video %}?kind=poster" alt="动态视频">播放视频</a>
+                  <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这个视频？')">{% csrf_token %}
+                    <input type="hidden" name="target" value="{{ p.video }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button class="warn" name="action" value="delete-video">删除视频</button>
+                  </form>
+                </div>
+              {% endif %}
+            </td>
+            <td>
+              <div>{% if p.removed %}<span class="adm-badge removed">已删除</span>{% else %}<span class="adm-badge active">展示中</span>{% endif %}</div>
+              <div class="adm-meta">赞 {{ p.likes_count }} · 评 {{ p.comments_count }}</div>
+            </td>
+            <td>
+              {% if not p.removed %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这条帖子？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ p.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="warn" name="action" value="remove-post">删除帖子</button>
+              </form>
+              {% endif %}
+              {% if p.author.id %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该作者关进小黑屋 3 天？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ p.author.id }}">
+                <input type="hidden" name="hours" value="72">
+                <input type="hidden" name="reason" value="广场动态违规">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="adm-empty">暂无匹配的广场动态。</p>{% endif %}
+
+    {% elif tab == 'room' %}
+      <h2>全校聊天室（最近 {{ items|length }} 条）</h2>
+      {% if items %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>编号 / 作者</th><th>消息内容</th><th>时间</th><th>操作</th></tr>
+          {% for m in items %}
+          <tr>
+            <td>
+              <strong>#{{ m.id }}</strong> · {{ m.author.nickname }}
+              {% if m.author.penalty %}<div><span class="adm-badge jailed">小黑屋至 {{ m.author.penalty.until_str }}</span></div>{% endif %}
+              <div class="adm-meta adm-mono">{{ m.author.id }}</div>
+            </td>
+            <td>
+              <div>{{ m.body|default:"（仅图片）" }}</div>
+              {% for pid in m.pictures %}
+                <div class="adm-thumb">
+                  <a href="{% url 'campus-moderation-picture' pid %}?size=full" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-picture' pid %}" alt="聊天室图片"></a>
+                  <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这张图片？')">{% csrf_token %}
+                    <input type="hidden" name="target" value="{{ pid }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button class="warn" name="action" value="delete-picture">删除图片</button>
+                  </form>
+                </div>
+              {% endfor %}
+            </td>
+            <td>{{ m.created_at_str }}</td>
+            <td>
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这条聊天室消息？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ m.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="warn" name="action" value="remove-room-message">删除消息</button>
+              </form>
+              {% if m.author.id %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该作者关进小黑屋 3 天？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ m.author.id }}">
+                <input type="hidden" name="hours" value="72">
+                <input type="hidden" name="reason" value="聊天室发言违规">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="adm-empty">暂无匹配的聊天室消息。</p>{% endif %}
+
+    {% elif tab == 'events' %}
+      <h2>一起出发活动（最近 {{ items|length }} 场）</h2>
+      {% if items %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>活动 / 发起人</th><th>时间与地点</th><th>人数 / 状态</th><th>操作</th></tr>
+          {% for ev in items %}
+          <tr>
+            <td>
+              <strong>#{{ ev.id }} {{ ev.title }}</strong> <span class="adm-badge tag">{{ ev.kind }}</span>
+              {% if ev.description %}<div class="adm-meta">{{ ev.description }}</div>{% endif %}
+              <div class="adm-meta">发起人：{{ ev.host.nickname }}{% if ev.host.penalty %} <span class="adm-badge jailed">小黑屋中</span>{% endif %}</div>
+            </td>
+            <td>
+              <div>{{ ev.starts_at_str }}</div>
+              <div class="adm-meta">{{ ev.place }}</div>
+            </td>
+            <td>
+              <div>{{ ev.members_count }} / {{ ev.capacity }} 人</div>
+              <div>{% if ev.cancelled %}<span class="adm-badge cancelled">已取消</span>{% else %}<span class="adm-badge active">进行中</span>{% endif %}</div>
+            </td>
+            <td>
+              {% if not ev.cancelled %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认取消该活动？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ ev.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="warn" name="action" value="cancel-event">取消活动</button>
+              </form>
+              {% endif %}
+              {% if ev.host.id %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将发起人关进小黑屋 3 天？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ ev.host.id }}">
+                <input type="hidden" name="hours" value="72">
+                <input type="hidden" name="reason" value="活动内容违规">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="adm-empty">暂无匹配的活动。</p>{% endif %}
+
+    {% else %}
+      <h2>视频转码监控（最近 {{ items|length }} 条）</h2>
+      {% if items %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>视频 ID / 上传者</th><th>状态与规格</th><th>失败原因</th><th>时间</th><th>操作</th></tr>
+          {% for v in items %}
+          <tr>
+            <td>
+              <div class="adm-mono">{{ v.id }}</div>
+              <div class="adm-meta">上传者：{{ v.owner.nickname }}{% if v.post_id %} · 帖子 #{{ v.post_id }}{% endif %}{% if v.owner.penalty %} <span class="adm-badge jailed">小黑屋中</span>{% endif %}</div>
+            </td>
+            <td>
+              <span class="adm-badge {{ v.status }}">{{ v.status }}</span>
+              <div class="adm-meta">{{ v.size_mb }} MB · {{ v.duration_s }}s · {{ v.width }}×{{ v.height }} · 重试 {{ v.attempts }}</div>
+            </td>
+            <td>{{ v.failure|default:"—" }}</td>
+            <td>{{ v.created_at_str }}</td>
+            <td>
+              {% if v.status == 'ready' %}
+                <a class="adm-btn secondary" href="{% url 'campus-moderation-video' v.id %}" target="_blank" rel="noopener">预览视频</a>
+              {% endif %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这个视频？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ v.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="warn" name="action" value="delete-video">删除视频</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}<p class="adm-empty">暂无匹配的视频记录。</p>{% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

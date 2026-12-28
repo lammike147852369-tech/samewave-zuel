@@ -334,3 +334,31 @@ it('keeps visual polish CSS rules balanced and renders expected Square & Discove
   expect(stage?.querySelector('.planet-tag.t2')).not.toBeNull();
   expect(stage?.querySelector('.planet-tag.t3')).not.toBeNull();
 });
+
+it('shows the student-facing penalty banner in Chinese and English only while restricted', async () => {
+  const user = userEvent.setup();
+  const first = render(<I18nProvider><CampusPage/></I18nProvider>);
+  await screen.findByRole('button', {name: /编辑资料/});
+  expect(document.querySelector('.penalty-banner')).toBeNull();
+  first.unmount();
+
+  me = {
+    ...baseMe,
+    profile: {...baseMe.profile},
+    private: {...baseMe.private},
+    penalty: {active: true, until: Math.floor(Date.now() / 1000) + 86400, reason: '刷屏骚扰'},
+  };
+  render(<I18nProvider><CampusPage/></I18nProvider>);
+  await screen.findByRole('button', {name: /编辑资料/});
+
+  const banner = document.querySelector('.penalty-banner') as HTMLElement;
+  expect(banner).not.toBeNull();
+  expect(banner).toHaveAttribute('role', 'status');
+  expect(banner).toBeVisible();
+  expect(banner).toHaveTextContent('小黑屋');
+  expect(banner).toHaveTextContent('刷屏骚扰');
+
+  await user.click(screen.getByRole('button', {name: 'Switch to English'}));
+  expect(banner).toHaveTextContent('temporarily restricted');
+  expect(banner).toHaveTextContent('刷屏骚扰');
+});

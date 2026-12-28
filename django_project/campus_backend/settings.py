@@ -90,9 +90,14 @@ USE_TZ = True
 SIMPLEUI_STATIC_OFFLINE = True
 SIMPLEUI_ANALYSIS = False
 SIMPLEUI_HOME_INFO = False
-# Keep the built-in menus and add the owner's review queue.
+# Keep the built-in menus and add the owner's operations console.
 SIMPLEUI_CONFIG = {'system_keep': True, 'menus': [
-    {'name': '审核队列 Review', 'icon': 'fas fa-shield-alt', 'url': '/admin/moderation/'}]}
+    {'name': '运营总览 Dashboard', 'icon': 'fas fa-chart-pie', 'url': '/admin/dashboard/'},
+    {'name': '学生与小黑屋 Students', 'icon': 'fas fa-user-graduate', 'url': '/admin/students/'},
+    {'name': '内容与活动巡检 Content', 'icon': 'fas fa-compass', 'url': '/admin/content/'},
+    {'name': '审核队列 Review', 'icon': 'fas fa-shield-alt', 'url': '/admin/moderation/'},
+    {'name': '操作审计 Audit', 'icon': 'fas fa-clipboard-list', 'url': '/admin/audit/'},
+]}
 STATIC_URL = 'static/'
 STATIC_ROOT = RUNTIME_DIR / 'django-static'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

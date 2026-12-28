@@ -1,0 +1,120 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="adm">
+  {% include "campus/_admin_nav.html" with active_nav="students" %}
+  <p class="adm-note">支持按昵称、学号、用户 ID 或邮箱检索。为保护学生隐私，本页绝不读取或展示微信号、抖音号及私聊消息。</p>
+
+  <form method="get" class="adm-toolbar">
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索昵称 / 学号 / 用户 ID / 邮箱">
+    <select name="status" aria-label="状态筛选">
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>全部状态</option>
+      <option value="active" {% if status_filter == 'active' %}selected{% endif %}>正常账号</option>
+      <option value="jailed" {% if status_filter == 'jailed' %}selected{% endif %}>小黑屋限制中</option>
+      <option value="banned" {% if status_filter == 'banned' %}selected{% endif %}>已封禁</option>
+      <option value="published" {% if status_filter == 'published' %}selected{% endif %}>已发布资料</option>
+    </select>
+    <button type="submit">筛选</button>
+    <a class="adm-btn secondary" href="{% url 'campus-admin-students' %}">重置</a>
+    <span class="adm-meta" style="margin-left:auto">共 {{ total_count }} 位学生</span>
+  </form>
+
+  <div class="adm-section">
+    {% if page_obj.object_list %}
+    <div class="adm-table-wrap">
+      <table>
+        <tr><th>学生资料</th><th>学号 / 邮箱</th><th>状态</th><th>小黑屋</th><th>处置操作</th></tr>
+        {% for s in page_obj.object_list %}
+        <tr>
+          <td>
+            <strong>{{ s.nickname }}</strong>{% if s.age %} · {{ s.age }}岁{% endif %}{% if s.mbti %} <span class="adm-badge tag">{{ s.mbti }}</span>{% endif %}
+            <div class="adm-meta">{% if s.major %}{{ s.major }}{% endif %}{% if s.year %} · {{ s.year }}{% endif %}{% if not s.major and not s.year %}未填写专业/年级{% endif %}</div>
+            {% if s.interests %}<div class="adm-meta">{% for tag in s.interests|slice:":5" %}<span class="adm-badge neutral">{{ tag }}</span>{% endfor %}</div>{% endif %}
+            <div class="adm-meta adm-mono">{{ s.id }}</div>
+          </td>
+          <td>
+            <div>学号：<strong>{{ s.student_id|default:"—" }}</strong>{% if s.has_password %} <span class="adm-badge approved">密码登录</span>{% endif %}</div>
+            <div class="adm-meta">{{ s.email }}</div>
+            <div class="adm-meta">注册：{{ s.created_at_str }}</div>
+          </td>
+          <td>
+            <div><span class="adm-badge {% if s.user_status == 'active' %}active{% else %}banned{% endif %}">账号：{{ s.user_status }}</span></div>
+            <div><span class="adm-badge {{ s.visibility }}">资料：{{ s.visibility }}</span></div>
+            <div><span class="adm-badge {{ s.verification_status }}">核验：{{ s.verification_status }}</span></div>
+          </td>
+          <td>
+            {% if s.penalty %}
+              <span class="adm-badge jailed">限制至 {{ s.penalty.until_str }}</span>
+              {% if s.penalty.reason %}<div class="adm-meta">原因：{{ s.penalty.reason }}</div>{% endif %}
+              <div class="adm-meta">操作：{{ s.penalty.actor }}</div>
+            {% else %}
+              <span class="adm-meta">未限制</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if s.penalty %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ s.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button name="action" value="unjail-user">移出小黑屋</button>
+              </form>
+            {% endif %}
+            {% if s.user_status == 'active' %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" class="adm-inline-form">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ s.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <select name="hours" aria-label="小黑屋时长">
+                  <option value="24">24 小时</option>
+                  <option value="72" selected>3 天</option>
+                  <option value="168">7 天</option>
+                  <option value="720">30 天</option>
+                </select>
+                <input type="text" name="reason" maxlength="200" placeholder="原因（选填）">
+                <button class="jail" name="action" value="jail-user">关小黑屋</button>
+              </form>
+              <div>
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认封禁该账号并吊销其全部会话？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ s.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button class="warn" name="action" value="ban-user">封禁</button>
+                </form>
+              </div>
+            {% elif s.user_status == 'banned' %}
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认解封该账号？')">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ s.id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button name="action" value="unban-user">解封</button>
+              </form>
+            {% endif %}
+            {% if s.has_password %}
+              <details class="adm-details">
+                <summary>重置密码</summary>
+                <form method="post" action="{% url 'campus-moderation-decide' %}" class="adm-inline-form" onsubmit="return confirm('确认重置该学生密码并强制下线其所有会话？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ s.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <input type="password" name="new_password" minlength="6" maxlength="128" required placeholder="新密码（6-128位）" autocomplete="new-password">
+                  <button class="secondary" name="action" value="reset-student-password">确认重置</button>
+                </form>
+              </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <div class="adm-pager">
+      {% if page_obj.has_previous %}
+        <a href="?q={{ q|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;page={{ page_obj.previous_page_number }}">上一页</a>
+      {% endif %}
+      <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+      {% if page_obj.has_next %}
+        <a href="?q={{ q|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;page={{ page_obj.next_page_number }}">下一页</a>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <p class="adm-empty">没有符合条件的学生记录。</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
