@@ -4,6 +4,7 @@ from campus import moderation
 
 urlpatterns = [
     # Owner operations console; declared before admin/ so the admin catch-all does not shadow it.
+    path('admin/console/', moderation.console, name='campus-admin-console'),
     path('admin/dashboard/', moderation.dashboard, name='campus-admin-dashboard'),
     path('admin/students/', moderation.students, name='campus-admin-students'),
     path('admin/content/', moderation.content, name='campus-admin-content'),

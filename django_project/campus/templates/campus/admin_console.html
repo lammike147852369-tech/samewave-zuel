@@ -1,0 +1,585 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="adm mod" id="adm-console" data-active-panel="{{ panel }}">
+  {% include "campus/_admin_nav.html" with active_nav="console" %}
+  <p class="adm-note">仅站点负责人可见。五合一综合看板将运营总览、学生与小黑屋、内容与活动巡检、审核队列与操作审计整合在同一页面。绝不读取或展示学生微信号、抖音号及私聊消息正文；每次查看与操作都会写入审计记录。</p>
+
+  <div class="adm-console-tabs" role="tablist" aria-label="综合看板板块切换">
+    <button type="button" data-panel-btn="all" class="{% if panel == 'all' %}active{% endif %}" aria-pressed="{% if panel == 'all' %}true{% else %}false{% endif %}">全部 5 板块</button>
+    <button type="button" data-panel-btn="dashboard" class="{% if panel == 'dashboard' %}active{% endif %}" aria-pressed="{% if panel == 'dashboard' %}true{% else %}false{% endif %}">运营总览</button>
+    <button type="button" data-panel-btn="students" class="{% if panel == 'students' %}active{% endif %}" aria-pressed="{% if panel == 'students' %}true{% else %}false{% endif %}">学生与小黑屋 {% if jailed_list %}<span class="adm-tab-badge warn">{{ jailed_list|length }}</span>{% else %}<span class="adm-tab-badge">{{ stats.users_total }}</span>{% endif %}</button>
+    <button type="button" data-panel-btn="content" class="{% if panel == 'content' %}active{% endif %}" aria-pressed="{% if panel == 'content' %}true{% else %}false{% endif %}">内容与活动巡检</button>
+    <button type="button" data-panel-btn="moderation" class="{% if panel == 'moderation' %}active{% endif %}" aria-pressed="{% if panel == 'moderation' %}true{% else %}false{% endif %}">审核队列 <span class="adm-tab-badge {% if pending_total %}warn{% endif %}">{{ pending_total }}</span></button>
+    <button type="button" data-panel-btn="audit" class="{% if panel == 'audit' %}active{% endif %}" aria-pressed="{% if panel == 'audit' %}true{% else %}false{% endif %}">操作审计</button>
+  </div>
+
+  <section class="adm-panel" data-panel="dashboard" {% if panel != 'all' and panel != 'dashboard' %}hidden{% endif %}>
+    <div class="adm-panel-head">
+      <h2>运营总览 <span class="adm-panel-count">{{ stats.users_total }} 位学生</span></h2>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-dashboard' %}">独立页面 ↗</a>
+    </div>
+    <div class="adm-grid">
+      <div class="adm-card">
+        <div class="adm-kpi-label">学生总数</div>
+        <div class="adm-kpi-val">{{ stats.users_total }}</div>
+        <div class="adm-kpi-sub">正常 {{ stats.users_active }} · 封禁 {{ stats.users_banned }} · 近 7 日新增 {{ stats.users_recent }}</div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">当前小黑屋</div>
+        <div class="adm-kpi-val {% if stats.jailed_count %}warn{% endif %}">{{ stats.jailed_count }}</div>
+        <div class="adm-kpi-sub"><a href="?panel=students&amp;sstatus=jailed">查看限制中账号 →</a></div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">公开资料</div>
+        <div class="adm-kpi-val ok">{{ stats.profiles.published }}</div>
+        <div class="adm-kpi-sub">暂停 {{ stats.profiles.paused }} · 草稿 {{ stats.profiles.draft }}</div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">待审核事项</div>
+        <div class="adm-kpi-val {% if pending_total %}warn{% endif %}">{{ pending_total }}</div>
+        <div class="adm-kpi-sub">核验 {{ stats.pending_verifications }} · 举报 {{ stats.pending_reports }} · 照片 {{ stats.pending_photos }}</div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">广场有效动态</div>
+        <div class="adm-kpi-val">{{ stats.posts_active }}</div>
+        <div class="adm-kpi-sub">近 7 日新增 {{ stats.posts_recent }} · 图片 {{ stats.pictures_total }}</div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">活动（未取消）</div>
+        <div class="adm-kpi-val">{{ stats.events_active }}</div>
+        <div class="adm-kpi-sub">进行中/即将开始 · 历史共 {{ stats.events_total }}</div>
+      </div>
+      <div class="adm-card">
+        <div class="adm-kpi-label">互相关注 / 私聊计数</div>
+        <div class="adm-kpi-val">{{ stats.mutual_pairs }}</div>
+        <div class="adm-kpi-sub">互关对数 · 私聊消息总数 {{ stats.messages_total }}（不读取正文）</div>
+      </div>
+    </div>
+
+    <div class="adm-section">
+      <h2>视频转码状态 <a class="adm-btn secondary" href="?panel=content&amp;ctab=videos">进入视频监控</a></h2>
+      <div class="adm-quick">
+        <span class="adm-badge ready">可发布 ready：{{ stats.videos.ready }}</span>
+        <span class="adm-badge processing">处理中 processing：{{ stats.videos.processing }}</span>
+        <span class="adm-badge uploading">上传中 uploading：{{ stats.videos.uploading }}</span>
+        <span class="adm-badge failed">失败 failed：{{ stats.videos.failed }}</span>
+      </div>
+    </div>
+
+    <div class="adm-section">
+      <h2>当前小黑屋名单（{{ jailed_list|length }}）</h2>
+      {% if jailed_list %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>学生</th><th>学号</th><th>限制原因</th><th>解除时间</th><th>操作人</th><th>操作</th></tr>
+          {% for j in jailed_list %}
+          <tr>
+            <td><strong>{{ j.nickname }}</strong><div class="adm-meta adm-mono">{{ j.user_id }}</div></td>
+            <td>{{ j.student_id|default:"—" }}</td>
+            <td>{{ j.reason|default:"（未填写）" }}</td>
+            <td>{{ j.until_str }}</td>
+            <td>{{ j.actor }}</td>
+            <td>
+              <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}
+                <input type="hidden" name="target" value="{{ j.user_id }}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                <button name="action" value="unjail-user">移出小黑屋</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}
+      <p class="adm-empty">目前没有处于小黑屋限制中的学生。</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="adm-panel" data-panel="students" {% if panel != 'all' and panel != 'students' %}hidden{% endif %}>
+    <div class="adm-panel-head">
+      <h2>学生与小黑屋 <span class="adm-panel-count">共 {{ stotal }} 位</span></h2>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-students' %}">独立页面 ↗</a>
+    </div>
+
+    <form method="get" action="{% url 'campus-admin-console' %}" class="adm-toolbar">
+      <input type="hidden" name="panel" value="{{ panel }}" data-panel-sync>
+      <input type="hidden" name="ctab" value="{{ ctab }}">
+      <input type="hidden" name="cq" value="{{ cq }}">
+      <input type="hidden" name="ascope" value="{{ ascope }}">
+      <input type="hidden" name="aaction" value="{{ aaction }}">
+      <input type="search" name="sq" value="{{ sq }}" placeholder="搜索昵称 / 学号 / 用户 ID / 邮箱">
+      <select name="sstatus" aria-label="学生状态筛选">
+        <option value="all" {% if sstatus == 'all' %}selected{% endif %}>全部状态</option>
+        <option value="active" {% if sstatus == 'active' %}selected{% endif %}>正常账号</option>
+        <option value="jailed" {% if sstatus == 'jailed' %}selected{% endif %}>小黑屋限制中</option>
+        <option value="banned" {% if sstatus == 'banned' %}selected{% endif %}>已封禁</option>
+        <option value="published" {% if sstatus == 'published' %}selected{% endif %}>已发布资料</option>
+      </select>
+      <button type="submit">筛选</button>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}">重置</a>
+    </form>
+
+    <div class="adm-section">
+      {% if students %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>学生资料</th><th>学号 / 邮箱</th><th>状态</th><th>小黑屋</th><th>处置操作</th></tr>
+          {% for s in students %}
+          <tr>
+            <td>
+              <strong>{{ s.nickname }}</strong>{% if s.age %} · {{ s.age }}岁{% endif %}{% if s.mbti %} <span class="adm-badge tag">{{ s.mbti }}</span>{% endif %}
+              <div class="adm-meta">{% if s.major %}{{ s.major }}{% endif %}{% if s.year %} · {{ s.year }}{% endif %}{% if not s.major and not s.year %}未填写专业/年级{% endif %}</div>
+              {% if s.interests %}<div class="adm-meta">{% for tag in s.interests|slice:":5" %}<span class="adm-badge neutral">{{ tag }}</span>{% endfor %}</div>{% endif %}
+              <div class="adm-meta adm-mono">{{ s.id }}</div>
+            </td>
+            <td>
+              <div>学号：<strong>{{ s.student_id|default:"—" }}</strong>{% if s.has_password %} <span class="adm-badge approved">密码登录</span>{% endif %}</div>
+              <div class="adm-meta">{{ s.email }}</div>
+              <div class="adm-meta">注册：{{ s.created_at_str }}</div>
+            </td>
+            <td>
+              <div><span class="adm-badge {% if s.user_status == 'active' %}active{% else %}banned{% endif %}">账号：{{ s.user_status }}</span></div>
+              <div><span class="adm-badge {{ s.visibility }}">资料：{{ s.visibility }}</span></div>
+              <div><span class="adm-badge {{ s.verification_status }}">核验：{{ s.verification_status }}</span></div>
+            </td>
+            <td>
+              {% if s.penalty %}
+                <span class="adm-badge jailed">限制至 {{ s.penalty.until_str }}</span>
+                {% if s.penalty.reason %}<div class="adm-meta">原因：{{ s.penalty.reason }}</div>{% endif %}
+                <div class="adm-meta">操作：{{ s.penalty.actor }}</div>
+              {% else %}
+                <span class="adm-meta">未限制</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if s.penalty %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ s.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button name="action" value="unjail-user">移出小黑屋</button>
+                </form>
+              {% endif %}
+              {% if s.user_status == 'active' %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" class="adm-inline-form">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ s.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <select name="hours" aria-label="小黑屋时长">
+                    <option value="24">24 小时</option>
+                    <option value="72" selected>3 天</option>
+                    <option value="168">7 天</option>
+                    <option value="720">30 天</option>
+                  </select>
+                  <input type="text" name="reason" maxlength="200" placeholder="原因（选填）">
+                  <button class="jail" name="action" value="jail-user">关小黑屋</button>
+                </form>
+                <div>
+                  <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认封禁该账号并吊销其全部会话？')">{% csrf_token %}
+                    <input type="hidden" name="target" value="{{ s.id }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                    <button class="warn" name="action" value="ban-user">封禁</button>
+                  </form>
+                </div>
+              {% elif s.user_status == 'banned' %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认解封该账号？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ s.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button name="action" value="unban-user">解封</button>
+                </form>
+              {% endif %}
+              {% if s.has_password %}
+                <details class="adm-details">
+                  <summary>重置密码</summary>
+                  <form method="post" action="{% url 'campus-moderation-decide' %}" class="adm-inline-form" onsubmit="return confirm('确认重置该学生密码并强制下线其所有会话？')">{% csrf_token %}
+                    <input type="hidden" name="target" value="{{ s.id }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                    <input type="password" name="new_password" minlength="6" maxlength="128" required placeholder="新密码（6-128位）" autocomplete="new-password">
+                    <button class="secondary" name="action" value="reset-student-password">确认重置</button>
+                  </form>
+                </details>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% if page_obj.has_other_pages %}
+      <div class="adm-pager">
+        {% if page_obj.has_previous %}
+          <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.previous_page_number }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}">上一页</a>
+        {% endif %}
+        <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+        {% if page_obj.has_next %}
+          <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.next_page_number }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}">下一页</a>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="adm-empty">没有符合条件的学生记录。</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="adm-panel" data-panel="content" {% if panel != 'all' and panel != 'content' %}hidden{% endif %}>
+    <div class="adm-panel-head">
+      <h2>内容与活动巡检 <span class="adm-panel-count">动态 {{ posts|length }} · 聊天室 {{ room_messages|length }} · 活动 {{ events|length }} · 视频 {{ videos|length }}</span></h2>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-content' %}?tab={{ ctab|urlencode }}">独立页面 ↗</a>
+    </div>
+
+    <div class="adm-tabs" role="tablist" aria-label="内容分类">
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab=posts&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}" class="{% if ctab == 'posts' %}active{% endif %}">广场动态</a>
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab=room&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}" class="{% if ctab == 'room' %}active{% endif %}">全校聊天室</a>
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab=events&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}" class="{% if ctab == 'events' %}active{% endif %}">一起出发活动</a>
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab=videos&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}" class="{% if ctab == 'videos' %}active{% endif %}">视频转码监控</a>
+    </div>
+
+    <form method="get" action="{% url 'campus-admin-console' %}" class="adm-toolbar">
+      <input type="hidden" name="panel" value="{{ panel }}" data-panel-sync>
+      <input type="hidden" name="sq" value="{{ sq }}">
+      <input type="hidden" name="sstatus" value="{{ sstatus }}">
+      <input type="hidden" name="spage" value="{{ page_obj.number }}">
+      <input type="hidden" name="ctab" value="{{ ctab }}">
+      <input type="hidden" name="ascope" value="{{ ascope }}">
+      <input type="hidden" name="aaction" value="{{ aaction }}">
+      <input type="search" name="cq" value="{{ cq }}" placeholder="按关键词筛选当前内容分类">
+      <button type="submit">搜索</button>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab={{ ctab|urlencode }}&amp;ascope={{ ascope|urlencode }}&amp;aaction={{ aaction|urlencode }}">重置</a>
+    </form>
+
+    <div class="adm-section">
+      {% if ctab == 'posts' %}
+        <h2>广场动态（最近 {{ posts|length }} 条）</h2>
+        {% if posts %}
+        <div class="adm-table-wrap">
+          <table>
+            <tr><th>编号 / 作者</th><th>正文与媒体</th><th>互动 / 状态</th><th>操作</th></tr>
+            {% for p in posts %}
+            <tr>
+              <td>
+                <strong>#{{ p.id }}</strong> · {{ p.author.nickname }}
+                {% if p.author.penalty %}<div><span class="adm-badge jailed">小黑屋至 {{ p.author.penalty.until_str }}</span></div>{% endif %}
+                <div class="adm-meta">{{ p.created_at_str }}</div>
+                <div class="adm-meta adm-mono">{{ p.author.id }}</div>
+              </td>
+              <td>
+                <div>{{ p.body|default:"（无文字）" }}</div>
+                {% if p.tags %}<div class="adm-meta">{% for tag in p.tags %}<span class="adm-badge tag">{{ tag }}</span>{% endfor %}</div>{% endif %}
+                {% for pid in p.pictures %}
+                  <div class="adm-thumb">
+                    <a href="{% url 'campus-moderation-picture' pid %}?size=full" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-picture' pid %}" alt="动态图片"></a>
+                    <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这张图片？')">{% csrf_token %}
+                      <input type="hidden" name="target" value="{{ pid }}">
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                      <button class="warn" name="action" value="delete-picture">删除图片</button>
+                    </form>
+                  </div>
+                {% endfor %}
+                {% if p.video %}
+                  <div class="adm-thumb">
+                    <a href="{% url 'campus-moderation-video' p.video %}" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-video' p.video %}?kind=poster" alt="动态视频">播放视频</a>
+                    <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这个视频？')">{% csrf_token %}
+                      <input type="hidden" name="target" value="{{ p.video }}">
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                      <button class="warn" name="action" value="delete-video">删除视频</button>
+                    </form>
+                  </div>
+                {% endif %}
+              </td>
+              <td>
+                <div>{% if p.removed %}<span class="adm-badge removed">已删除</span>{% else %}<span class="adm-badge active">展示中</span>{% endif %}</div>
+                <div class="adm-meta">赞 {{ p.likes_count }} · 评 {{ p.comments_count }}</div>
+              </td>
+              <td>
+                {% if not p.removed %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这条帖子？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ p.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="warn" name="action" value="remove-post">删除帖子</button>
+                </form>
+                {% endif %}
+                {% if p.author.id %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该作者关进小黑屋 3 天？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ p.author.id }}">
+                  <input type="hidden" name="hours" value="72">
+                  <input type="hidden" name="reason" value="广场动态违规">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </table>
+        </div>
+        {% else %}<p class="adm-empty">暂无匹配的广场动态。</p>{% endif %}
+
+      {% elif ctab == 'room' %}
+        <h2>全校聊天室（最近 {{ room_messages|length }} 条）</h2>
+        {% if room_messages %}
+        <div class="adm-table-wrap">
+          <table>
+            <tr><th>编号 / 作者</th><th>消息内容</th><th>时间</th><th>操作</th></tr>
+            {% for m in room_messages %}
+            <tr>
+              <td>
+                <strong>#{{ m.id }}</strong> · {{ m.author.nickname }}
+                {% if m.author.penalty %}<div><span class="adm-badge jailed">小黑屋至 {{ m.author.penalty.until_str }}</span></div>{% endif %}
+                <div class="adm-meta adm-mono">{{ m.author.id }}</div>
+              </td>
+              <td>
+                <div>{{ m.body|default:"（仅图片）" }}</div>
+                {% for pid in m.pictures %}
+                  <div class="adm-thumb">
+                    <a href="{% url 'campus-moderation-picture' pid %}?size=full" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-picture' pid %}" alt="聊天室图片"></a>
+                    <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这张图片？')">{% csrf_token %}
+                      <input type="hidden" name="target" value="{{ pid }}">
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                      <button class="warn" name="action" value="delete-picture">删除图片</button>
+                    </form>
+                  </div>
+                {% endfor %}
+              </td>
+              <td>{{ m.created_at_str }}</td>
+              <td>
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这条聊天室消息？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ m.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="warn" name="action" value="remove-room-message">删除消息</button>
+                </form>
+                {% if m.author.id %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该作者关进小黑屋 3 天？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ m.author.id }}">
+                  <input type="hidden" name="hours" value="72">
+                  <input type="hidden" name="reason" value="聊天室发言违规">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </table>
+        </div>
+        {% else %}<p class="adm-empty">暂无匹配的聊天室消息。</p>{% endif %}
+
+      {% elif ctab == 'events' %}
+        <h2>一起出发活动（最近 {{ events|length }} 场）</h2>
+        {% if events %}
+        <div class="adm-table-wrap">
+          <table>
+            <tr><th>活动 / 发起人</th><th>时间与地点</th><th>人数 / 状态</th><th>操作</th></tr>
+            {% for ev in events %}
+            <tr>
+              <td>
+                <strong>#{{ ev.id }} {{ ev.title }}</strong> <span class="adm-badge tag">{{ ev.kind }}</span>
+                {% if ev.description %}<div class="adm-meta">{{ ev.description }}</div>{% endif %}
+                <div class="adm-meta">发起人：{{ ev.host.nickname }}{% if ev.host.penalty %} <span class="adm-badge jailed">小黑屋中</span>{% endif %}</div>
+              </td>
+              <td>
+                <div>{{ ev.starts_at_str }}</div>
+                <div class="adm-meta">{{ ev.place }}</div>
+              </td>
+              <td>
+                <div>{{ ev.members_count }} / {{ ev.capacity }} 人</div>
+                <div>{% if ev.cancelled %}<span class="adm-badge cancelled">已取消</span>{% else %}<span class="adm-badge active">进行中</span>{% endif %}</div>
+              </td>
+              <td>
+                {% if not ev.cancelled %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认取消该活动？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ ev.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="warn" name="action" value="cancel-event">取消活动</button>
+                </form>
+                {% endif %}
+                {% if ev.host.id %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将发起人关进小黑屋 3 天？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ ev.host.id }}">
+                  <input type="hidden" name="hours" value="72">
+                  <input type="hidden" name="reason" value="活动内容违规">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </table>
+        </div>
+        {% else %}<p class="adm-empty">暂无匹配的活动。</p>{% endif %}
+
+      {% else %}
+        <h2>视频转码监控（最近 {{ videos|length }} 条）</h2>
+        {% if videos %}
+        <div class="adm-table-wrap">
+          <table>
+            <tr><th>视频 ID / 上传者</th><th>状态与规格</th><th>失败原因</th><th>时间</th><th>操作</th></tr>
+            {% for v in videos %}
+            <tr>
+              <td>
+                <div class="adm-mono">{{ v.id }}</div>
+                <div class="adm-meta">上传者：{{ v.owner.nickname }}{% if v.post_id %} · 帖子 #{{ v.post_id }}{% endif %}{% if v.owner.penalty %} <span class="adm-badge jailed">小黑屋中</span>{% endif %}</div>
+              </td>
+              <td>
+                <span class="adm-badge {{ v.status }}">{{ v.status }}</span>
+                <div class="adm-meta">{{ v.size_mb }} MB · {{ v.duration_s }}s · {{ v.width }}×{{ v.height }} · 重试 {{ v.attempts }}</div>
+              </td>
+              <td>{{ v.failure|default:"—" }}</td>
+              <td>{{ v.created_at_str }}</td>
+              <td>
+                {% if v.status == 'ready' %}
+                  <a class="adm-btn secondary" href="{% url 'campus-moderation-video' v.id %}" target="_blank" rel="noopener">预览视频</a>
+                {% endif %}
+                <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这个视频？')">{% csrf_token %}
+                  <input type="hidden" name="target" value="{{ v.id }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+                  <button class="warn" name="action" value="delete-video">删除视频</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </table>
+        </div>
+        {% else %}<p class="adm-empty">暂无匹配的视频记录。</p>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="adm-panel" data-panel="moderation" {% if panel != 'all' and panel != 'moderation' %}hidden{% endif %}>
+    <div class="adm-panel-head">
+      <h2>审核队列 <span class="adm-panel-count {% if pending_total %}warn{% endif %}">待处理 {{ pending_total }} 项</span></h2>
+      <a class="adm-btn secondary" href="{% url 'campus-moderation' %}">独立页面 ↗</a>
+    </div>
+    {% if not policy_configured %}<p class="adm-note warn">尚未配置 VERIFICATION_POLICY，无法批准学生资格。 VERIFICATION_POLICY is not set, so student status cannot be approved yet.</p>{% endif %}
+
+    <div class="adm-section">
+      <h2>在校核验 Student verification（{{ verifications|length }}）</h2>
+      {% if verifications %}
+      <div class="adm-table-wrap">
+        <table><tr><th>昵称 Nickname</th><th>年龄 Age</th><th>邮箱 Email</th><th>学生 ID Student ID</th><th>操作 Action</th></tr>
+        {% for v in verifications %}<tr><td>{{ v.nickname }}</td><td>{{ v.age|default:"—" }}</td><td>{{ v.email }}</td><td>{{ v.student_id }}</td><td>
+          <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ v.user_id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button name="action" value="approve-user">通过 Approve</button><button class="warn" name="action" value="reject-user">拒绝 Reject</button></form>
+        </td></tr>{% endfor %}</table>
+      </div>
+      {% else %}<p class="adm-empty">没有待审核的申请。 Nothing waiting.</p>{% endif %}
+    </div>
+
+    <div class="adm-section">
+      <h2>照片 Photos（{{ photos|length }}）</h2>
+      {% if photos %}
+      <div class="adm-table-wrap">
+        <table><tr><th>照片 Photo</th><th>类型 Kind</th><th>上传者 Owner</th><th>操作 Action</th></tr>
+        {% for p in photos %}<tr><td><img src="{% url 'campus-moderation-photo' p.id %}" alt="待审核照片"></td><td>{% if p.kind == 'avatar' %}头像 Avatar{% else %}生活照 Photo{% endif %}</td><td>{{ p.owner.nickname }}</td><td>
+          <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ p.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button name="action" value="approve-photo">通过 Approve</button><button class="warn" name="action" value="reject-photo">拒绝 Reject</button></form>
+        </td></tr>{% endfor %}</table>
+      </div>
+      {% else %}<p class="adm-empty">没有待审核的照片。 Nothing waiting.</p>{% endif %}
+    </div>
+
+    <div class="adm-section">
+      <h2>举报 Reports（{{ reports|length }}）</h2>
+      {% if reports %}
+      <div class="adm-table-wrap">
+        <table><tr><th>被举报 Reported</th><th>举报人 Reporter</th><th>原因 Reason</th><th>说明 Details</th><th>操作 Action</th></tr>
+        {% for r in reports %}<tr><td>{{ r.target.nickname }}</td><td>{{ r.reporter.nickname }}</td><td>{{ r.category }}</td><td>{{ r.details }}{% if r.post %}<br><strong>广场帖子 Square post #{{ r.post.id }}{% if r.post.removed %}（已删除 removed）{% endif %}：</strong>{{ r.post.body }}{% endif %}{% if r.message %}<br><strong>聊天室消息 Live-room message #{{ r.message.id }}：</strong>{{ r.message.body }}{% endif %}
+            {% for pid in r.pictures %}<div class="reported-picture"><a href="{% url 'campus-moderation-picture' pid %}?size=full" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-picture' pid %}" alt="被举报的图片 Reported picture"></a>
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这张图片？ Delete this picture?')">{% csrf_token %}<input type="hidden" name="target" value="{{ pid }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync><button class="warn" name="action" value="delete-picture">删除图片 Delete picture</button></form></div>{% endfor %}{% if r.video %}<div class="reported-picture"><a href="{% url 'campus-moderation-video' r.video %}" target="_blank" rel="noopener"><img src="{% url 'campus-moderation-video' r.video %}?kind=poster" alt="被举报的视频 Reported video"><br>播放视频 Play video</a>
+              <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认删除这个视频？ Delete this video?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.video }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync><button class="warn" name="action" value="delete-video">删除视频 Delete video</button></form></div>{% endif %}</td><td>
+          <form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ r.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button name="action" value="resolve-report">标记已处理 Resolve</button></form>
+          {% if r.post and not r.post.removed %}<form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ r.post.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button class="warn" name="action" value="remove-post">删除帖子 Remove post</button></form>{% endif %}
+          {% if r.message %}<form method="post" action="{% url 'campus-moderation-decide' %}">{% csrf_token %}<input type="hidden" name="target" value="{{ r.message.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button class="warn" name="action" value="remove-room-message">删除消息 Remove message</button></form>{% endif %}
+          {% if r.target.id %}<form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认将该账号关进小黑屋 3 天？ Restrict this account for 3 days?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.target.id }}"><input type="hidden" name="hours" value="72"><input type="hidden" name="reason" value="举报违规处置"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button class="jail" name="action" value="jail-user">关进小黑屋 3 天</button></form>
+          <form method="post" action="{% url 'campus-moderation-decide' %}" onsubmit="return confirm('确认封禁该账号？ Ban this account?')">{% csrf_token %}<input type="hidden" name="target" value="{{ r.target.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}" data-next-sync>
+            <button class="warn" name="action" value="ban-user">封禁账号 Ban</button></form>{% endif %}
+        </td></tr>{% endfor %}</table>
+      </div>
+      {% else %}<p class="adm-empty">没有待处理的举报。 Nothing waiting.</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="adm-panel" data-panel="audit" {% if panel != 'all' and panel != 'audit' %}hidden{% endif %}>
+    <div class="adm-panel-head">
+      <h2>操作审计 <span class="adm-panel-count">最近 {{ logs|length }} 条</span></h2>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-audit' %}">独立页面 ↗</a>
+    </div>
+
+    <div class="adm-tabs" role="tablist" aria-label="审计范围">
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope=admin{% if aaction %}&amp;aaction={{ aaction|urlencode }}{% endif %}" class="{% if ascope == 'admin' %}active{% endif %}">仅管理员</a>
+      <a href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope=all{% if aaction %}&amp;aaction={{ aaction|urlencode }}{% endif %}" class="{% if ascope == 'all' %}active{% endif %}">全部操作</a>
+    </div>
+
+    <form method="get" action="{% url 'campus-admin-console' %}" class="adm-toolbar">
+      <input type="hidden" name="panel" value="{{ panel }}" data-panel-sync>
+      <input type="hidden" name="sq" value="{{ sq }}">
+      <input type="hidden" name="sstatus" value="{{ sstatus }}">
+      <input type="hidden" name="spage" value="{{ page_obj.number }}">
+      <input type="hidden" name="ctab" value="{{ ctab }}">
+      <input type="hidden" name="cq" value="{{ cq }}">
+      <input type="hidden" name="ascope" value="{{ ascope }}">
+      <select name="aaction" aria-label="按动作筛选">
+        <option value="">全部动作</option>
+        {% for act in action_options %}
+          <option value="{{ act }}" {% if aaction == act %}selected{% endif %}>{{ act }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">筛选</button>
+      <a class="adm-btn secondary" href="{% url 'campus-admin-console' %}?panel={{ panel|urlencode }}&amp;sq={{ sq|urlencode }}&amp;sstatus={{ sstatus|urlencode }}&amp;spage={{ page_obj.number }}&amp;ctab={{ ctab|urlencode }}&amp;cq={{ cq|urlencode }}&amp;ascope={{ ascope|urlencode }}">重置</a>
+    </form>
+
+    <div class="adm-section">
+      {% if logs %}
+      <div class="adm-table-wrap">
+        <table>
+          <tr><th>时间</th><th>操作人</th><th>动作</th><th>目标</th></tr>
+          {% for row in logs %}
+          <tr>
+            <td style="white-space:nowrap">{{ row.created_at_str }}</td>
+            <td><span class="adm-badge {% if row.actor|slice:':6' == 'admin:' %}active{% else %}neutral{% endif %}">{{ row.actor }}</span></td>
+            <td><span class="adm-mono">{{ row.action }}</span></td>
+            <td>
+              {% if row.target_label %}<strong>{{ row.target_label }}</strong> <span class="adm-mono adm-meta">{{ row.target }}</span>{% else %}<span class="adm-mono">{{ row.target }}</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}
+      <p class="adm-empty">暂无匹配的审计记录。</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+<script>
+(function(){
+  var root = document.getElementById('adm-console');
+  if (!root) return;
+  var buttons = root.querySelectorAll('[data-panel-btn]');
+  var panels = root.querySelectorAll('.adm-panel[data-panel]');
+  function setPanel(name) {
+    root.dataset.activePanel = name;
+    buttons.forEach(function(btn){
+      var on = btn.getAttribute('data-panel-btn') === name;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    panels.forEach(function(sec){
+      sec.hidden = (name !== 'all' && sec.getAttribute('data-panel') !== name);
+    });
+    var url = new URL(window.location.href);
+    url.searchParams.set('panel', name);
+    var nextPath = url.pathname + url.search;
+    history.replaceState(null, '', nextPath);
+    root.querySelectorAll('[data-panel-sync]').forEach(function(el){ el.value = name; });
+    root.querySelectorAll('[data-next-sync]').forEach(function(el){ el.value = nextPath; });
+  }
+  buttons.forEach(function(btn){
+    btn.addEventListener('click', function(){ setPanel(btn.getAttribute('data-panel-btn')); });
+  });
+})();
+</script>
+{% endblock %}

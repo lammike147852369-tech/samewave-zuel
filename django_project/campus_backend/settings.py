@@ -92,6 +92,7 @@ SIMPLEUI_ANALYSIS = False
 SIMPLEUI_HOME_INFO = False
 # Keep the built-in menus and add the owner's operations console.
 SIMPLEUI_CONFIG = {'system_keep': True, 'menus': [
+    {'name': '综合看板（五合一） Console', 'icon': 'fas fa-th-large', 'url': '/admin/console/'},
     {'name': '运营总览 Dashboard', 'icon': 'fas fa-chart-pie', 'url': '/admin/dashboard/'},
     {'name': '学生与小黑屋 Students', 'icon': 'fas fa-user-graduate', 'url': '/admin/students/'},
     {'name': '内容与活动巡检 Content', 'icon': 'fas fa-compass', 'url': '/admin/content/'},
