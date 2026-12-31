@@ -57,16 +57,30 @@
 .adm-pager a{padding:5px 10px;border:1px solid #d1d5db;border-radius:6px;text-decoration:none;color:#111827;background:#fff}
 .adm-quick{display:flex;flex-wrap:wrap;gap:10px}
 .adm-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#4b5563;word-break:break-all}
+.adm-console-tabs{position:sticky;top:8px;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;margin:0 0 18px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #dbe4df;border-radius:12px;box-shadow:0 4px 14px rgba(15,23,42,.07)}
+.adm-console-tabs button{margin:0;padding:7px 14px;border-radius:999px;border:1px solid #d1d5db;background:#f9fafb;color:#374151;font-size:13px;font-weight:600;cursor:pointer;transition:all .15s ease}
+.adm-console-tabs button:hover{background:#eef2f1;color:#1b4d3e;border-color:#9fb8ad}
+.adm-console-tabs button.active{background:#245c49;color:#fff;border-color:#245c49}
+.adm-tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:700;background:#e5e7eb;color:#374151;margin-left:2px}
+.adm-tab-badge.warn{background:#ffedd5;color:#9a3412}
+.adm-console-tabs button.active .adm-tab-badge{background:rgba(255,255,255,.22);color:#fff}
+.adm-panel{margin:0 0 24px}
+.adm-panel[hidden]{display:none !important}
+.adm-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;background:#f4f7f5;border-left:4px solid #245c49;border-radius:0 10px 10px 0}
+.adm-panel-head h2{margin:0;font-size:17px;font-weight:700;color:#111827;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.adm-panel-count{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#e2ece7;color:#1b4d3e}
+.adm-panel-count.warn{background:#ffedd5;color:#9a3412}
 .mod h2{margin:28px 0 10px}.mod table{width:100%;border-collapse:collapse}.mod th,.mod td{padding:8px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}
 .mod form{display:inline}.mod button{margin:2px 4px 2px 0;padding:6px 12px;border-radius:6px;border:1px solid #245c49;background:#245c49;color:#fff;cursor:pointer}
 .mod button.warn{background:#fff;color:#a33;border-color:#a33}.mod button.jail{background:#fff7ed;color:#9a3412;border-color:#ea580c}
 .mod img{max-width:220px;max-height:220px;border-radius:8px;display:block}
 .mod .note{background:#f4f6ee;padding:10px 14px;border-radius:8px;margin:10px 0}.mod .empty{color:#777}
 .mod .reported-picture{display:inline-block;margin:8px 8px 0 0}.mod .reported-picture img{max-width:160px;max-height:160px}
-@media(max-width:720px){.adm-nav .adm-nav-title{border-right:none;margin-right:0;padding-right:0;width:100%}.adm-toolbar input[type=search],.adm-toolbar input[type=text]{min-width:0;width:100%}}
+@media(max-width:720px){.adm-nav .adm-nav-title{border-right:none;margin-right:0;padding-right:0;width:100%}.adm-toolbar input[type=search],.adm-toolbar input[type=text]{min-width:0;width:100%}.adm-console-tabs{top:0;border-radius:8px}}
 </style>
 <nav class="adm-nav" aria-label="运营后台导航">
   <span class="adm-nav-title">同频运营后台</span>
+  <a href="{% url 'campus-admin-console' %}" class="{% if active_nav == 'console' %}active{% endif %}">综合看板（五合一）</a>
   <a href="{% url 'campus-admin-dashboard' %}" class="{% if active_nav == 'dashboard' %}active{% endif %}">运营总览</a>
   <a href="{% url 'campus-admin-students' %}" class="{% if active_nav == 'students' %}active{% endif %}">学生与小黑屋</a>
   <a href="{% url 'campus-admin-content' %}" class="{% if active_nav == 'content' %}active{% endif %}">内容与活动巡检</a>

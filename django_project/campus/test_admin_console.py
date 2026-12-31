@@ -343,6 +343,12 @@ class AdminContentAuditAndPrivacyTest(AdminConsoleFixture, TestCase):
             '/admin/moderation/',
             '/admin/audit/?scope=admin',
             '/admin/audit/?scope=all',
+            '/admin/console/',
+            '/admin/console/?panel=all',
+            '/admin/console/?ctab=room',
+            '/admin/console/?ctab=events',
+            '/admin/console/?ctab=videos',
+            '/admin/console/?ascope=all',
         )
         for url in admin_urls:
             resp = self.admin.get(url)
@@ -359,3 +365,102 @@ class AdminContentAuditAndPrivacyTest(AdminConsoleFixture, TestCase):
             )
         for secret in secrets:
             self.assertNotIn(secret, audit_dump)
+
+
+class UnifiedConsoleTest(AdminConsoleFixture, TestCase):
+    PANELS = ('dashboard', 'students', 'content', 'moderation', 'audit')
+
+    def _panel_tag(self, html, name):
+        marker = f'<section class="adm-panel" data-panel="{name}"'
+        start = html.index(marker)
+        end = html.index('>', start)
+        return html[start:end + 1]
+
+    def _panel_body(self, html, name):
+        marker = f'<section class="adm-panel" data-panel="{name}"'
+        start = html.index(marker)
+        end = html.index('</section>', start)
+        return html[start:end]
+
+    def test_console_access_control_headers_and_audit_log(self):
+        student = Student(self, 'alice', ['咖啡'])
+        staff_client = Client(enforce_csrf_checks=True)
+        staff_client.force_login(self.staff)
+        self.assertEqual(Client().get('/admin/console/').status_code, 302)
+        self.assertEqual(student.client.get('/admin/console/').status_code, 302)
+        self.assertEqual(staff_client.get('/admin/console/').status_code, 403)
+        resp = self.admin.get('/admin/console/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp['X-Frame-Options'], 'SAMEORIGIN')
+        self.assertIn('no-store', resp['Cache-Control'])
+        with self.app.db.transaction() as db:
+            row = db.execute("SELECT actor, action, target FROM audit_logs WHERE action='console.viewed' ORDER BY id DESC").fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual((row['actor'], row['target']), ('admin:owner-console', 'console'))
+
+    def test_console_renders_all_five_panels_and_respects_panel_selection(self):
+        resp = self.admin.get('/admin/console/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        for heading in ('运营总览', '学生与小黑屋', '内容与活动巡检', '审核队列', '操作审计'):
+            self.assertIn(heading, html)
+        for name in self.PANELS:
+            self.assertNotIn('hidden', self._panel_tag(html, name), name)
+
+        selected = self.admin.get('/admin/console/?panel=students')
+        self.assertEqual(selected.status_code, 200)
+        sel_html = selected.content.decode()
+        self.assertNotIn('hidden', self._panel_tag(sel_html, 'students'))
+        for other in ('dashboard', 'content', 'moderation', 'audit'):
+            self.assertIn('hidden', self._panel_tag(sel_html, other), other)
+
+        fallback = self.admin.get('/admin/console/?panel=bogus')
+        self.assertEqual(fallback.status_code, 200)
+        fb_html = fallback.content.decode()
+        self.assertIn('data-active-panel="all"', fb_html)
+        for name in self.PANELS:
+            self.assertNotIn('hidden', self._panel_tag(fb_html, name), name)
+
+    def test_console_cross_panel_filters_and_post_redirect_back(self):
+        alice = Student(self, 'alice', ['桌游'])
+        bob = Student(self, 'bob', ['摄影'])
+        self.assertEqual(alice.call('/events', 'POST', {
+            'title': 'board-game-night', 'place': '文泰楼', 'kind': 'boardgame',
+            'capacity': 6, 'starts_at': self.clock[0] + 7200,
+        }).status_code, 200)
+        self.assertEqual(bob.call('/events', 'POST', {
+            'title': 'sunset-walk', 'place': '南湖', 'kind': 'meetup',
+            'capacity': 4, 'starts_at': self.clock[0] + 7200,
+        }).status_code, 200)
+
+        # Jail alice for 72h and verify POST redirect back to /admin/console/?panel=students.
+        res = self.decide('jail-user', alice.id, extra={'hours': '72', 'reason': '综合看板测试'}, next_url='/admin/console/?panel=students')
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(res['Location'], '/admin/console/?panel=students')
+        self.assertTrue(penalty.active_for(self.app, alice.id)['active'])
+
+        url = '/admin/console/?panel=content&sq=alice&sstatus=jailed&ctab=events&cq=board&ascope=all&aaction=jail-user:72h'
+        page = self.admin.get(url)
+        self.assertEqual(page.status_code, 200)
+        html = page.content.decode()
+
+        # Only content panel is visible.
+        self.assertNotIn('hidden', self._panel_tag(html, 'content'))
+        for other in ('dashboard', 'students', 'moderation', 'audit'):
+            self.assertIn('hidden', self._panel_tag(html, other), other)
+
+        # Students filter (sq=alice, sstatus=jailed).
+        students_body = self._panel_body(html, 'students')
+        self.assertIn(alice.id, students_body)
+        self.assertNotIn(bob.id, students_body)
+
+        # Content filter (ctab=events, cq=board).
+        content_body = self._panel_body(html, 'content')
+        self.assertIn('board-game-night', content_body)
+        self.assertNotIn('sunset-walk', content_body)
+
+        # Audit filter (ascope=all, aaction=jail-user:72h) — check table body only.
+        audit_table = self._panel_body(html, 'audit').split('<div class="adm-table-wrap">', 1)[1].split('</table>', 1)[0]
+        self.assertIn('jail-user:72h', audit_table)
+        self.assertNotIn('event.created', audit_table)
+
